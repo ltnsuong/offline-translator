@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Memory & Glossary · Offline Translator{% endblock %}
+{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h1>Translation memory</h1>
+  <p class="muted small">Every segment you approve is saved here and reused: identical sentences are filled automatically,
+    similar ones are shown to the model as examples of your wording.</p>
+  <table style="width:auto">
+    <tr><th>Direction</th><th>Entries</th></tr>
+    {% for s in stats %}<tr><td>{{ s.src_lang|upper }} ↔ {{ s.tgt_lang|upper }}</td><td>{{ s.n }}</td></tr>{% else %}
+    <tr><td colspan="2" class="muted">Empty. Import a TMX from Trados or approve some translations.</td></tr>{% endfor %}
+  </table>
+  <div class="row" style="margin-top:12px">
+    <form method="post" action="/memory/import" enctype="multipart/form-data" class="row">
+      <input type="file" name="file" accept=".tmx,.tbx,.csv,.tsv,.txt,.xlsx" required>
+      <button class="primary">Import</button>
+    </form>
+    <span class="small muted">.tmx = translation memory (export from Trados: Translation Memories → Export) ·
+      .tbx / .csv / .xlsx = glossary with columns vi, en, ru, note</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <a class="btn" href="/memory/export.tmx">Export memory (.tmx)</a>
+    <a class="btn" href="/memory/glossary.csv">Export glossary (.csv)</a>
+  </div>
+  <form class="row" style="margin-top:14px">
+    <input type="text" name="q" value="{{ q }}" placeholder="Search memory…" style="width:320px">
+    <button>Search</button>
+  </form>
+  {% if q %}
+  <table style="margin-top:10px">
+    <tr><th>Source</th><th>Target</th><th>Pair</th><th>Origin</th><th></th></tr>
+    {% for e in tm %}<tr><td>{{ e.source }}</td><td>{{ e.target }}</td><td class="small">{{ e.src_lang }}→{{ e.tgt_lang }}</td>
+      <td class="small muted">{{ e.origin }}</td>
+      <td><form method="post" action="/memory/tm/{{ e.id }}/delete?q={{ q }}"><button class="danger small">Delete</button></form></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No matches.</td></tr>{% endfor %}
+  </table>{% endif %}
+</div>
+
+<div class="card">
+  <h1>Glossary (termbase)</h1>
+  <p class="muted small">Terms found in a sentence are given to the model as mandatory, and QA warns when a translation does not use them.
+    Separate alternatives in the source language with “;”. Put wrong translations in “Never use”.</p>
+  <form method="post" action="/memory/term" class="row">
+    <input type="text" name="vi" placeholder="Tiếng Việt">
+    <input type="text" name="en" placeholder="English">
+    <input type="text" name="ru" placeholder="Русский">
+    <input type="text" name="note" placeholder="Note / domain">
+    <input type="text" name="forbidden" placeholder="Never use (optional)">
+    <button class="primary">Add term</button>
+  </form>
+  <form class="row" style="margin-top:12px"><input type="text" name="tq" value="{{ tq }}" placeholder="Filter terms…"><button>Filter</button></form>
+  <table style="margin-top:10px">
+    <tr><th>Vietnamese</th><th>English</th><th>Russian</th><th>Note</th><th>Never use</th><th></th></tr>
+    {% for t in terms %}<tr><td>{{ t.vi }}</td><td>{{ t.en }}</td><td>{{ t.ru }}</td><td class="small muted">{{ t.note }}</td>
+      <td class="small">{{ t.forbidden }}</td>
+      <td><form method="post" action="/memory/term/{{ t.id }}/delete"><button class="danger small">Delete</button></form></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No terms yet.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,1044 @@
+{% extends "base.html" %}
+{% block title %}{{ job.filename }} · Offline Translator{% endblock %}
+{% block head %}
+<style>
+  .seg td { padding:8px; }
+  .seg td.src { width:44%; }
+  .seg td.src .srctext { white-space:pre-wrap; }
+  .seg td.tgt { width:44%; }
+  .seg td.num { width:36px; color:var(--muted); font-size:12px; cursor:grab; user-select:none; }
+  .seg td.num .grip { display:block; opacity:.35; font-size:14px; line-height:1; margin-top:4px; }
+  .seg:hover td.num .grip { opacity:.9; }
+  .seg td.src .srctext { cursor:text; }
+  tr.seg.dragging { opacity:.4; }
+  tr.seg.dropbefore td { box-shadow: inset 0 3px 0 #2b5cab; }
+  tr.seg.dropafter td { box-shadow: inset 0 -3px 0 #2b5cab; }
+  .seg td.side { width:150px; }
+  .seg.approved { background:#f3faf6; }
+  .seg textarea { min-height:38px; border-color:#dde2e8; }
+  .seg textarea:focus { outline:2px solid #9cc7e3; border-color:#9cc7e3; }
+  .tag { background:#e9e3f6; color:#5a3f96; border-radius:3px; padding:0 3px; font-size:11px; font-family:monospace; }
+  .qa { color:var(--warn); font-size:12px; margin-top:4px; }
+  .qa .qaig { color:var(--muted, #888); margin-left:6px; font-size:11px; }
+  #qareport { margin-top:10px; }
+  #qareport .qahead { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #qareport .chips { margin:8px 0 4px; display:flex; gap:6px; flex-wrap:wrap; }
+  #qareport .chip { border:1px solid #ccd; border-radius:12px; padding:2px 10px; font-size:12px; cursor:pointer; background:#fff; }
+  #qareport .chip.on { background:#2b5cab; color:#fff; border-color:#2b5cab; }
+  #qareport .qalist { max-height:220px; overflow:auto; font-size:13px; border-top:1px solid #eee; margin-top:6px; }
+  #qareport .qalist div { padding:3px 4px; cursor:pointer; border-bottom:1px solid #f3f3f3; }
+  #qareport .qalist div:hover { background:#f4f7fc; }
+  #qareport .qalist b { display:inline-block; min-width:44px; color:#2b5cab; }
+  #qareport .ok { color:#2a7a2a; font-weight:600; }
+  tr.seg.flash td { background:#fff6d6 !important; transition: background .6s; }
+  .acts button { padding:2px 7px; font-size:12px; margin:2px 2px 0 0; }
+  .matches { font-size:12px; background:#fafbfc; border:1px solid var(--line); border-radius:6px; padding:8px; margin-top:6px; }
+  .matches div { margin-bottom:6px; }
+  .sticky { position:sticky; top:var(--nav, 46px); z-index:5; }
+  .help { font-size:12px; color:var(--muted); }
+  .seg.skip, .seg.merged { background:#f4f4f5; color:#9aa0a8; }
+  .seg.skip td.src, .seg.merged td.src { text-decoration: line-through; }
+  .srcbtns { margin-top:4px; opacity:.55; }
+  .seg:hover .srcbtns { opacity:1; }
+  .srcbtns button { padding:1px 7px; font-size:12px; margin:2px 2px 0 0; }
+  td.chk { width:26px; }
+  #bulk { display:none; }
+  .s-skip { color:#9aa0a8; } .s-merged { color:#9aa0a8; }
+  mark.ocr { background:#fff1b8; border-bottom:2px solid #e0a800; padding:0 1px; }
+  .ocrwarn { color:#8a6100; font-size:12px; margin-top:3px; }
+  .errbox { background:#fdecea; border:1px solid #e0a39b; color:#7a1f14; border-radius:8px; padding:10px 12px; margin-top:10px; }
+  mark.fix { background:#d9f2e3; border-bottom:1px dashed #2e8b57; padding:0 1px; cursor:help; }
+  .fixnote { color:#2e6b48; font-size:12px; margin-top:3px; }
+  /* side-by-side view: original | segments | translation */
+  body.wide main { max-width:none; }
+  .ws { display:block; }
+  .ws.v1 { display:grid; grid-template-columns: minmax(280px, 1fr) minmax(480px, 1.35fr); gap:12px; align-items:start; }
+  .ws.v2 { display:grid; grid-template-columns: minmax(260px, 1fr) minmax(440px, 1.25fr) minmax(260px, 1fr); gap:12px; align-items:start; }
+  .ws > .segcard { min-width:0; margin-top:0; }
+  .pane { position:sticky; top:var(--hdr, 150px); height:calc(100vh - var(--hdr, 150px) - 16px); overflow:auto;
+          background:#e9ecef; border:1px solid var(--line); border-radius:10px; padding:8px; }
+  .pane .ptitle { position:sticky; top:-8px; z-index:2; background:#e9ecef; font-size:12px; color:var(--muted);
+                  padding:2px 2px 6px; display:flex; gap:8px; align-items:center; }
+  .pane .ptitle b { color:var(--ink, #222); }
+  .pg { position:relative; margin:0 auto 10px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.18); }
+  .pg img { display:block; width:100%; height:auto; }
+  .pg .hl { position:absolute; border:2px solid #e8590c; background:rgba(255,170,60,.18); border-radius:3px;
+            pointer-events:none; display:none; transition:all .15s; }
+  .pane .none { padding:30px 14px; text-align:center; color:var(--muted); font-size:13px; }
+  .seg.current { outline:2px solid #9cc7e3; outline-offset:-2px; }
+  .ws.v1 .seg td.side, .ws.v2 .seg td.side { width:110px; }
+  .ws.v2 .help { display:none; }
+  /* Word view of the translation */
+  .ws.v2 { grid-template-columns: minmax(240px, .9fr) minmax(420px, 1.15fr) minmax(340px, 1.2fr); }
+  .wbar { position:sticky; top:22px; z-index:3; display:flex; flex-wrap:wrap; gap:3px; align-items:center;
+          background:#f3f2f1; border:1px solid #d6d6d6; border-radius:6px; padding:4px; margin-bottom:8px; }
+  .wbar button { padding:2px 7px; min-width:26px; font-size:13px; background:#fff; border:1px solid #d0d0d0; border-radius:4px; }
+  .wbar button:hover { background:#e6eef7; }
+  .wbar select { font-size:12px; padding:1px 2px; max-width:118px; }
+  .wbar input[type=color] { width:26px; height:24px; padding:0; border:1px solid #d0d0d0; border-radius:4px; }
+  .wbar .sep { width:1px; height:20px; background:#ccc; margin:0 3px; }
+  .wzoom { transform-origin: top left; }
+  .wpage { background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.25); margin:0 auto 14px; outline:none;
+           white-space:pre-wrap; word-wrap:break-word; line-height:1.15; color:#000; tab-size:36pt; }
+  .wpage p { margin:0; min-height:1em; }
+  .wpage table { border-collapse:collapse; margin:2pt 0; }
+  .wpage table.grid td { border:1px solid #000; }
+  .wpage table.plain td { border:1px dashed #e3e3e3; }
+  .wpage td { vertical-align:top; padding:1pt 4pt; }
+  .wpage hr.pb { border:0; border-top:2px dashed #9db4c8; margin:10pt -10pt; }
+  .wpage hr.pb::after { content:"page break"; }
+  .wpage img.obj { max-width:100%; cursor:default; }
+  .wpage img.obj.float { opacity:.85; outline:1px dotted #e8590c; }
+  .wpage [data-seg].cur { background:rgba(255,170,60,.18); }
+  .wnote { font-size:12px; color:var(--muted); margin:0 2px 6px; }
+  /* the original Word / Excel / text file, read only */
+  .ozoom { transform-origin: top left; }
+  .opage { cursor:default; }
+  .opage [data-seg] { cursor:pointer; }
+  .opage [data-seg]:hover { background:rgba(43,92,171,.06); }
+  .osheet { background:#fff; padding:6px; }
+  .xlsheet { margin-bottom:16px; }
+  .xlname { font-weight:600; font-size:13px; margin:2px 0 4px; }
+  table.xl { border-collapse:collapse; font-size:12px; background:#fff; }
+  table.xl th { background:#f1f3f5; color:#666; font-weight:normal; border:1px solid #dcdfe3; padding:1px 4px; position:sticky; top:0; }
+  table.xl th.rn { position:static; min-width:28px; text-align:right; }
+  table.xl td { border:1px solid #e3e6ea; padding:2px 5px; vertical-align:top; white-space:pre-wrap; max-width:420px; }
+  table.xl td[data-seg] { cursor:pointer; }
+  table.xl td.cur, .opage [data-seg].cur { background:rgba(255,170,60,.28) !important; outline:2px solid rgba(232,140,30,.7); }
+  .xlmore { font-size:12px; color:var(--muted); margin-top:4px; }
+  /* viewer tools for the original */
+  .vbar { display:flex; align-items:center; gap:3px; flex-wrap:wrap; }
+  .vbar button { padding:1px 7px; font-size:12px; min-width:24px; }
+  .vbar input { width:34px; font-size:12px; padding:1px 3px; text-align:center; }
+  .vbar .zl { min-width:38px; text-align:center; font-size:12px; color:var(--ink,#222); }
+  .vbar .sep { width:1px; height:16px; background:#c8ccd2; margin:0 3px; }
+  #origpages { margin:0 auto; }
+  /* resizable panes: original | segments | translation, with dividers to drag */
+  .ws.v1, .ws.v2, .ws.v3 { display:grid; align-items:start; gap:0; }
+  .ws.v1 { grid-template-columns: var(--wo, 34%) 10px minmax(320px, 1fr); }
+  .ws.v2 { grid-template-columns: var(--wo, 27%) 10px minmax(320px, 1fr) 10px var(--wt, 36%); }
+  .ws.v3 { grid-template-columns: minmax(320px, 1fr) 10px var(--wt3, 46%); }
+  .split { display:none; position:sticky; top:var(--hdr, 150px); height:calc(100vh - var(--hdr, 150px) - 16px);
+           cursor:col-resize; border-radius:4px; }
+  .split::after { content:""; display:block; width:4px; height:44px; margin:calc(50vh - 120px) auto 0;
+                  border-radius:3px; background:#c3c9d1; }
+  .split:hover::after, body.dragging .split::after { background:#1c6aa6; }
+  .ws.v1 #split1, .ws.v2 .split, .ws.v3 #split2 { display:block; }
+  body.dragging { user-select:none; cursor:col-resize; }
+  .pclose { margin-left:auto; padding:0 6px !important; font-size:12px; }
+  #paneOrig .ptitle { left:-8px; }      /* the tools stay in view when a zoomed page is scrolled sideways */
+</style>
+{% endblock %}
+{% block body %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+<div class="card sticky">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1 style="margin:0">{{ job.filename }}</h1>
+      <span class="muted">{{ LANGS[job.src_lang] }} → {{ LANGS[job.tgt_lang] }} · <a href="/job/{{ job.id }}/original" target="_blank">view original</a></span>
+    </div>
+    <div class="row">
+      <button id="btnContinue" class="primary" style="display:none" onclick="startTranslate(false)">▶ Continue translation</button>
+      <button id="btnStop" style="display:none" onclick="post('cancel').then(poll)">⏸ Stop</button>
+      <button id="btnSkipAI" style="display:none" title="Read the rest of this document the normal (fast) way" onclick="post('skip_ai').then(poll)">⏭ Skip AI reading</button>
+      <button onclick="if(confirm('Translate again every segment that you have not approved or edited?')) startTranslate(true)">Re-translate</button>
+      <button onclick="approveAll()">Approve all</button>
+      <button title="Check numbers, dates, amounts, glossary terms, list numbers and punctuation in every sentence" onclick="runCheck()">✓ Check translation</button>
+      <button class="primary" onclick="exportDoc()">Export translated file</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <span id="status" class="pill s-mt">{{ job.status }}</span>
+    <div class="bar"><i id="bar"></i></div>
+    <span id="message" class="small muted">{{ job.message }}</span>
+  </div>
+  <div id="errbox" class="errbox" style="display:none">
+    <b>This document could not be read.</b> <span id="errtext"></span>
+    <div style="margin-top:6px"><button onclick="api('read', {ai: false}).then(() => setTimeout(poll, 800))">↻ Read again</button>
+    <button onclick="api('read', {ai: true}).then(() => setTimeout(poll, 800))">↻ Read again with AI</button>
+    <span class="small">If it keeps failing, send the file <code>app.log</code> from the app's data folder.</span></div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label class="small">Show <select id="filter" onchange="render()">
+      <option value="all">all segments</option><option value="todo">not approved</option><option value="qa">with QA warnings</option><option value="ocr">OCR unsure (check source)</option><option value="deleted">deleted / merged</option></select></label>
+    <span id="bulk" class="small"><b id="nsel">0</b> selected ·
+      <button title="Join the selected segments into one, in list order" onclick="mergeSelected()">⤓ Merge selected</button>
+      <button onclick="bulk('skip')">🗑 Delete selected</button> <button onclick="bulk('restore')">Restore selected</button>
+      <button onclick="selectNone()">Clear</button></span>
+    <span id="counts" class="small muted"></span>
+    <span id="outputs" class="small"></span>
+    <label class="small" title="Show the original document (and the translation) next to the segments">View
+      <select id="viewmode" onchange="setView(this.value)">
+        <option value="0">Segments only</option>
+        <option value="1">Segments + original</option>
+        <option value="2">Original + segments + translation</option>
+        <option value="3">Segments + translation</option></select></label>
+    <span class="help" style="margin-left:auto">⌘/Ctrl+Enter: approve and go to next · double-click the source to fix it or split it · drag ⋮⋮ to move a segment · edits save automatically</span>
+  </div>
+  <div id="qareport" style="display:none"></div>
+</div>
+
+<div id="ws" class="ws">
+<div id="paneOrig" class="pane" style="display:none"></div>
+<div class="split" id="split1" title="Drag to make the panes wider or narrower · double-click to reset"></div>
+<div class="card segcard" style="padding:0">
+  <table id="segs"><tr><th class="chk"><input type="checkbox" title="Select all shown" onchange="selectAll(this.checked)"></th><th>#</th><th>Source ({{ job.src_lang|upper }})</th><th>Translation ({{ job.tgt_lang|upper }})</th><th>Status</th></tr></table>
+</div>
+<div class="split" id="split2" title="Drag to make the panes wider or narrower · double-click to reset"></div>
+<div id="paneTr" class="pane" style="display:none"></div>
+</div>
+
+<script>
+const JOB = "{{ job.id }}";
+let SEGS = {{ segs|tojson }};
+const dirty = new Set();
+
+function esc(s){ return (s||"").replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+function showTags(s){ return esc(s).replace(/&lt;(\/?g\d+)&gt;/g, '<span class="tag">&lt;$1&gt;</span>'); }
+async function api(path, body){
+  const r = await fetch(`/api/job/${JOB}` + (path ? `/${path}` : ``), {method: body===undefined?"GET":"POST",
+    headers:{"Content-Type":"application/json"}, body: body===undefined?undefined:JSON.stringify(body)});
+  return r.json();
+}
+function post(p){ return api(p, {}); }
+
+const selected = new Set();
+const HIDDEN = ["skip", "merged"];
+const OCR_LOW = 88;
+function ocrUnsure(s){ const m = s.meta || {}; return m.scanned && !m.ocr_checked && ((m.conf != null && m.conf < OCR_LOW) || (m.unsure || []).length); }
+function srcHtml(s){
+  let h = showTags(s.source);
+  const m = s.meta || {};
+  const escRe = w => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const around = core => new RegExp("(^|[\\s(\"'“])(" + core + ")(?=$|[\\s,.;:)\"'”])", "g");
+  const fixed = m.ocr_checked ? [] : (m.fixed || []).filter(f => f && f[1]);
+  if (fixed.length) {
+    const was = {}; fixed.forEach(f => { was[esc(f[1])] = f[0]; });
+    h = h.replace(around(Object.keys(was).map(escRe).join("|")),
+      (x, pre, w) => `${pre}<mark class="fix" title="Accent corrected automatically (the scan read: ${esc(was[w])}). Wrong? Use ✎ Edit source.">${w}</mark>`);
+  }
+  const words = (m.unsure || []).filter(w => w.length > 0);
+  if (!ocrUnsure(s) || !words.length) return h;
+  return h.replace(around(words.map(escRe).join("|")), (x, pre, w) => `${pre}<mark class="ocr" title="OCR is not sure about this word">${w}</mark>`);
+}
+function label(st){ return ({tm:"memory", mt:"model", skip:"deleted", merged:"merged"})[st] || st; }
+
+// ---- quality check report
+let QACAT = "", QAMAP = {}, QAREP = null;
+async function runCheck(){
+  const box = document.getElementById("qareport");
+  box.style.display = "block"; box.innerHTML = `<span class="small muted">Checking every sentence…</span>`;
+  const rep = await api("check");
+  await refresh(true);
+  showReport(rep);
+}
+function showReport(rep){
+  QAREP = rep; QAMAP = {};
+  rep.items.forEach(it => QAMAP[it.idx] = it.issues.map(q => q.cat));
+  const box = document.getElementById("qareport");
+  box.style.display = "block";
+  const extra = (rep.untranslated ? ` · <b>${rep.untranslated}</b> not translated yet` : "") +
+    (rep.ignored ? ` · ${rep.ignored} ignored <a href="#" onclick="unignoreAll(); return false">show them again</a>` : "");
+  const head = rep.issues
+    ? `<b>Quality check:</b> ${rep.issues} warning${rep.issues>1?"s":""} in ${rep.segments_with_issues} sentence${rep.segments_with_issues>1?"s":""}${extra}`
+    : `<span class="ok">✓ Quality check: no problems found</span>${extra}`;
+  const chips = rep.issues ? `<div class="chips"><span class="chip ${QACAT ? "" : "on"}" onclick="qaCat('')">All ${rep.issues}</span>` +
+    rep.categories.map(([c, n]) => `<span class="chip ${QACAT === c ? "on" : ""}" onclick="qaCat('${c}')">${esc(c)} ${n}</span>`).join("") + `</div>` : "";
+  const rows = [];
+  rep.items.forEach(it => it.issues.forEach(q => {
+    if (!QACAT || q.cat === QACAT) rows.push(`<div onclick="qaJump(${it.idx})"><b>#${segNo(it.idx)}</b> ${esc(q.text)}</div>`);
+  }));
+  box.innerHTML = `<div class="qahead">${head}<span style="margin-left:auto"><button onclick="runCheck()">↻ Check again</button>
+    <button onclick="closeReport()">✕</button></span></div>${chips}` + (rows.length ? `<div class="qalist">${rows.slice(0, 500).join("")}</div>` : "");
+}
+function qaCat(c){
+  QACAT = c; showReport(QAREP);
+  document.getElementById("filter").value = "qa"; render();
+}
+function closeReport(){
+  document.getElementById("qareport").style.display = "none";
+  QACAT = "";
+  if (document.getElementById("filter").value === "qa") render();
+}
+function qaJump(idx){
+  const f = document.getElementById("filter");
+  if (!document.getElementById("r" + idx)) { f.value = "qa"; QACAT = ""; render(); }
+  if (!document.getElementById("r" + idx)) { f.value = "all"; render(); }
+  const row = document.getElementById("r" + idx);
+  if (!row) return;
+  row.scrollIntoView({block: "center", behavior: "smooth"});
+  row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1400);
+  const ta = row.querySelector("textarea"); if (ta) ta.focus({preventScroll: true});
+}
+async function ignoreQa(idx, i){
+  const s = SEGS.find(x => x.idx === idx); if (!s) return;
+  const fresh = await api(`seg/${idx}/ignore`, {issue: s.qa[i]});
+  replaceRow(fresh);
+  if (QAREP) {
+    const it = QAREP.items.find(x => x.idx === idx);
+    if (it) {
+      const gone = it.issues.find(q => q.text === s.qa[i]);
+      it.issues = it.issues.filter(q => q !== gone);
+      if (gone) { QAREP.issues--; QAREP.ignored++; const c = QAREP.categories.find(x => x[0] === gone.cat); if (c) c[1]--; }
+      QAREP.categories = QAREP.categories.filter(x => x[1] > 0);
+      if (!it.issues.length) { QAREP.items = QAREP.items.filter(x => x !== it); QAREP.segments_with_issues--; }
+      showReport(QAREP);
+    }
+  }
+}
+async function unignoreAll(){ await post("unignore_all"); await runCheck(); }
+
+function rowHtml(s){
+  const off = HIDDEN.includes(s.status);
+  const qa = off ? "" : (s.qa||[]).map((q, i) => `<div class="qa">⚠ ${esc(q)}<a href="#" class="qaig" title="I checked this: hide the warning for this sentence" onclick="ignoreQa(${s.idx}, ${i}); return false">ignore</a></div>`).join("");
+  const score = !off && s.score ? ` <span class="small muted">${s.score}%</span>` : "";
+  const srcBtns = off
+    ? (s.status === "skip" ? `<button onclick="skipSeg(${s.idx}, false)">↩ Restore</button>` : `<span class="small">joined into the segment before it</span>`)
+    : `<button title="Edit the source text (fix OCR mistakes)" onclick="editSource(${s.idx})">✎ Edit source</button>
+       <button title="Join with the next segment" onclick="mergeSeg(${s.idx})">⤓ Merge with next</button>
+       <button title="Move up" onclick="moveSeg(${s.idx}, -1)">↑</button><button title="Move down" onclick="moveSeg(${s.idx}, 1)">↓</button>
+       <button title="Delete: not translated, original left as is" onclick="skipSeg(${s.idx}, true)">🗑 Delete</button>`;
+  return `<tr class="seg ${s.status}" id="r${s.idx}" ondragover="dragOver(event, ${s.idx})" ondragleave="dragLeave(event)" ondrop="dropSeg(event, ${s.idx})">
+    <td class="chk"><input type="checkbox" ${selected.has(s.idx) ? "checked" : ""} onchange="toggleSel(${s.idx}, this.checked)"></td>
+    <td class="num" draggable="${off ? "false" : "true"}" title="Drag to move this segment up or down" ondragstart="dragSeg(event, ${s.idx})" ondragend="dragEnd()">${segNo(s.idx)}${off ? "" : `<span class="grip">⋮⋮</span>`}</td>
+    <td class="src"><div class="srctext" ${off ? "" : `ondblclick="editSource(${s.idx})" title="Double-click to edit the source text"`}>${srcHtml(s)}</div>
+      ${!off && ocrUnsure(s) ? `<div class="ocrwarn">⚠ OCR unsure${(s.meta.conf != null) ? ` (${Math.round(s.meta.conf)}%)` : ""}: check the source against the original before translating</div>` : ""}
+      ${!off && !(s.meta||{}).ocr_checked && ((s.meta||{}).fixed||[]).length ? `<div class="fixnote">✓ ${(s.meta.fixed).length} accent${s.meta.fixed.length>1?"s":""} corrected automatically (green) – hover to see what the scan read</div>` : ""}
+      <div class="srcbtns">${srcBtns}</div></td>
+    <td class="tgt">${off ? "" : `<textarea data-idx="${s.idx}" rows="${Math.max(2, Math.ceil((s.target||s.source).length/70))}">${esc(s.target)}</textarea>`}${qa}<div class="mbox"></div></td>
+    <td class="side"><span class="pill s-${s.status}">${label(s.status)}</span>${score}
+      ${off ? "" : `<div class="acts"><button title="Approve (⌘/Ctrl+Enter)" onclick="approve(${s.idx})">✓ Approve</button>
+      <button title="Translate again with the model" onclick="retranslate(${s.idx})">↻</button>
+      <button title="Show memory matches and glossary terms" onclick="showMatches(${s.idx})">TM</button></div>`}</td></tr>`;
+}
+
+function visible(){
+  const f = document.getElementById("filter").value;
+  return SEGS.filter(s => f === "deleted" ? HIDDEN.includes(s.status) :
+    !HIDDEN.includes(s.status) && (f === "all" || (f === "todo" && s.status !== "approved") ||
+      (f === "qa" && (s.qa||[]).length && (!QACAT || (QAMAP[s.idx]||[]).includes(QACAT))) || (f === "ocr" && ocrUnsure(s))));
+}
+function render(){
+  const t = document.getElementById("segs");
+  t.querySelectorAll("tr.seg").forEach(r => r.remove());
+  t.insertAdjacentHTML("beforeend", visible().map(rowHtml).join(""));
+  render_counts();
+}
+function render_counts(){
+  const live = SEGS.filter(s => !HIDDEN.includes(s.status));
+  const done = live.filter(s => s.status === "approved").length;
+  const warn = live.filter(s => (s.qa||[]).length).length;
+  const del = SEGS.length - live.length;
+  const unsure = live.filter(ocrUnsure).length;
+  document.getElementById("counts").textContent =
+    `${live.length} segments · ${done} approved · ${warn} with warnings` + (unsure ? ` · ${unsure} OCR unsure` : "") +
+    (del ? ` · ${del} deleted/merged` : "");
+  document.getElementById("nsel").textContent = selected.size;
+  document.getElementById("bulk").style.display = selected.size ? "inline" : "none";
+}
+function replaceRow(s){
+  const row = document.getElementById("r" + s.idx);
+  const i = SEGS.findIndex(x => x.idx === s.idx); if (i >= 0) SEGS[i] = s;
+  if (!row) return;
+  const f = document.getElementById("filter").value;
+  const show = f === "deleted" ? HIDDEN.includes(s.status) : !HIDDEN.includes(s.status);
+  if (show) row.outerHTML = rowHtml(s); else row.remove();
+  markCurrent(); schedulePreview(); syncWordSeg(s);
+  render_counts();
+}
+
+// ---- selection and bulk delete / restore
+function toggleSel(idx, on){ on ? selected.add(idx) : selected.delete(idx); render_counts(); }
+function selectAll(on){ visible().forEach(s => on ? selected.add(s.idx) : selected.delete(s.idx)); render(); }
+function selectNone(){ selected.clear(); render(); }
+async function bulk(action){
+  const idxs = [...selected];
+  if (action === "skip" && !confirm(`Delete ${idxs.length} segment(s)? They will not be translated; you can restore them from "deleted / merged".`)) return;
+  await api("bulk", {action, idxs});
+  selected.clear(); await refresh(true);
+}
+
+// ---- source editing, delete, merge
+function editSource(idx){
+  const s = SEGS.find(x => x.idx === idx);
+  const cell = document.querySelector(`#r${idx} td.src`);
+  if (!cell || cell.querySelector("textarea[data-src]")) return;            // already editing
+  cell.innerHTML = `<textarea data-src="${idx}" rows="${Math.max(2, Math.ceil(s.source.length/60))}">${esc(s.source)}</textarea>
+    <div class="srcbtns" style="opacity:1"><button class="primary" onclick="saveSource(${idx})">Save source</button>
+    <button title="Cut this segment in two where the cursor is" onmousedown="event.preventDefault()" onclick="splitSeg(${idx})">✂ Split at cursor</button>
+    <button onclick="cancelSource(${idx})">Cancel</button>
+    <span class="small muted">⌘/Ctrl+Enter to save · Esc to cancel. A machine translation is redone; your own edits are kept.</span></div>`;
+  const ta = cell.querySelector("textarea"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function cancelSource(idx){ replaceRow(SEGS.find(x => x.idx === idx)); }
+async function saveSource(idx){
+  const ta = document.querySelector(`textarea[data-src="${idx}"]`);
+  const s = await api(`seg/${idx}/source`, {source: ta.value});
+  replaceRow(s);
+  if (s.status === "new") retranslate(idx);
+}
+async function splitSeg(idx){
+  const ta = document.querySelector(`textarea[data-src="${idx}"]`);
+  if (!ta) return;
+  const pos = ta.selectionStart;
+  const r = await api(`seg/${idx}/split`, {pos, source: ta.value});
+  if (r.error) { alert(r.error); ta.focus(); return; }
+  await refresh(true);
+  retranslate(r.a.idx); retranslate(r.b.idx);
+}
+async function moveSeg(idx, dir){
+  const list = visible();
+  const k = list.findIndex(x => x.idx === idx);
+  const other = list[k + dir];
+  if (!other) return;
+  await api(`seg/${idx}/move`, dir < 0 ? {before: other.idx} : {after: other.idx});
+  await refresh(true);
+  const row = document.getElementById("r" + idx); if (row) row.scrollIntoView({block: "nearest"});
+}
+// drag a segment by its number to move it
+let DRAG = null;
+function dragSeg(e, idx){
+  DRAG = idx; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(idx));
+  const row = document.getElementById("r" + idx); if (row) { row.classList.add("dragging"); e.dataTransfer.setDragImage(row, 20, 20); }
+}
+function dragEnd(){
+  DRAG = null;
+  document.querySelectorAll("tr.seg.dragging, tr.seg.dropbefore, tr.seg.dropafter")
+    .forEach(r => r.classList.remove("dragging", "dropbefore", "dropafter"));
+}
+function dropSide(e, row){ const r = row.getBoundingClientRect(); return (e.clientY - r.top) < r.height / 2 ? "before" : "after"; }
+function dragOver(e, idx){
+  if (DRAG === null || DRAG === idx) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  const row = document.getElementById("r" + idx);
+  const side = dropSide(e, row);
+  row.classList.toggle("dropbefore", side === "before"); row.classList.toggle("dropafter", side === "after");
+}
+function dragLeave(e){ const row = e.currentTarget; if (!row.contains(e.relatedTarget)) row.classList.remove("dropbefore", "dropafter"); }
+async function dropSeg(e, idx){
+  e.preventDefault();
+  const from = DRAG, row = document.getElementById("r" + idx);
+  const side = dropSide(e, row);
+  dragEnd();
+  if (from === null || from === idx) return;
+  await api(`seg/${from}/move`, side === "before" ? {before: idx} : {after: idx});
+  await refresh(true);
+  const moved = document.getElementById("r" + from);
+  if (moved) { moved.classList.add("flash"); setTimeout(() => moved.classList.remove("flash"), 1200); }
+}
+async function mergeSelected(){
+  const idxs = [...selected];
+  if (idxs.length < 2) { alert("Select at least two segments to merge."); return; }
+  const r = await api("merge_selected", {idxs});
+  if (r.error) { alert(r.error); return; }
+  selected.clear(); await refresh(true);
+  if (r.seg.status === "new") retranslate(r.seg.idx);
+}
+function segNo(idx){ const k = SEGS.findIndex(x => x.idx === idx); return k + 1; }
+async function skipSeg(idx, on){
+  replaceRow(await api(`seg/${idx}/skip`, {skip: on}));
+}
+async function mergeSeg(idx){
+  const r = await api(`seg/${idx}/merge`, {});
+  if (r.error) { alert(r.error); return; }
+  await refresh(true);
+  if (r.seg.status === "new") retranslate(idx);
+}
+
+document.addEventListener("input", e => { if (e.target.dataset.idx) dirty.add(+e.target.dataset.idx); });
+document.addEventListener("focusout", e => { const i = e.target.dataset && e.target.dataset.idx; if (i !== undefined && dirty.has(+i)) save(+i, false); });
+document.addEventListener("keydown", e => {
+  if (e.target.dataset && e.target.dataset.src !== undefined && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault(); saveSource(+e.target.dataset.src); return;
+  }
+  if (e.key === "Escape" && e.target.dataset && e.target.dataset.src !== undefined) { cancelSource(+e.target.dataset.src); return; }
+  if (e.target.dataset && e.target.dataset.idx !== undefined && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault(); approve(+e.target.dataset.idx, true);
+  }
+});
+
+async function save(idx, approveIt){
+  const ta = document.querySelector(`textarea[data-idx="${idx}"]`);
+  if (!ta) return;
+  const res = await api(`seg/${idx}`, {target: ta.value, approve: approveIt});
+  dirty.delete(idx);
+  const s = SEGS.find(x => x.idx === idx); s.target = ta.value; s.status = res.status; s.qa = res.qa;
+  replaceRow(s);
+}
+async function approve(idx, next){
+  await save(idx, true);
+  if (next){
+    const all = [...document.querySelectorAll("textarea[data-idx]")];
+    const pos = all.findIndex(t => +t.dataset.idx === idx);
+    if (all[pos+1]) all[pos+1].focus();
+  }
+}
+async function retranslate(idx){
+  const row = document.getElementById("r"+idx); if (row) row.style.opacity = .5;
+  const r = await api(`seg/${idx}/retranslate`, {});
+  if (row) row.style.opacity = 1;
+  if (r.error) { alert(r.error); return; }
+  replaceRow(r);
+}
+async function showMatches(idx){
+  const box = document.querySelector(`#r${idx} .mbox`);
+  if (box.innerHTML) { box.innerHTML = ""; return; }
+  const r = await api(`matches/${idx}`);
+  let h = "";
+  r.terms.forEach(t => h += `<div>📘 <b>${esc(t.source)}</b> → ${esc(t.target)} ${t.note ? "<span class='muted'>("+esc(t.note)+")</span>" : ""}</div>`);
+  r.tm.forEach(m => h += `<div><span class="pill s-tm">${m.score}%</span> ${esc(m.source)}<br>→ <a href="#" onclick="useMatch(${idx}, this); return false" data-t="${esc(m.target)}">${esc(m.target)}</a></div>`);
+  box.innerHTML = `<div class="matches">${h || "No memory matches or glossary terms."}</div>`;
+}
+function useMatch(idx, a){
+  const ta = document.querySelector(`textarea[data-idx="${idx}"]`);
+  const tmp = document.createElement("textarea"); tmp.innerHTML = a.dataset.t; ta.value = tmp.value;
+  dirty.add(idx); ta.focus();
+}
+async function startTranslate(redo){ await api("translate", {redo}); poll(); }
+async function approveAll(){
+  if (!confirm("Approve every translated segment and add them all to the translation memory?")) return;
+  await post("approve_all"); await refresh(true);
+}
+async function exportDoc(){
+  const rep = await api("check");
+  if (rep.issues || rep.untranslated) {
+    const parts = [];
+    if (rep.issues) parts.push(`${rep.issues} warning${rep.issues>1?"s":""} in ${rep.segments_with_issues} sentence${rep.segments_with_issues>1?"s":""}`);
+    if (rep.untranslated) parts.push(`${rep.untranslated} sentence${rep.untranslated>1?"s":""} not translated yet`);
+    showReport(rep);
+    if (!confirm(`The quality check found ${parts.join(" and ")}.\n\nExport anyway?\n(Cancel to look at the list first.)`)) return;
+  }
+  const box = document.getElementById("outputs"); box.textContent = "Building file…";
+  const r = await fetch(`/job/${JOB}/outputs`);
+  const j = await r.json();
+  if (!r.ok) { box.textContent = "Export failed: " + (j.error || ""); return; }
+  box.innerHTML = `Saved to <b>${esc(j.folder)}</b> · <a href="#" onclick="post('open_folder'); return false">Open folder</a> · ` +
+    j.files.map(o => `<a href="${o.url}">${esc(o.name)}</a>`).join(" · ");
+}
+async function refresh(force){
+  if (!force && document.querySelector("textarea[data-src]")) return;   // a source edit is open
+  const fresh = await api("segments");
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.idx : undefined;
+  let changed = force || fresh.length !== SEGS.length;
+  fresh.forEach(f => {
+    const s = SEGS.find(x => x.idx === f.idx);
+    if (!s || s.target !== f.target || s.status !== f.status) {
+      if (dirty.has(f.idx) || String(f.idx) === focused) return;
+      changed = true;
+    }
+  });
+  if (changed) {
+    SEGS = fresh.map(f => dirty.has(f.idx) ? SEGS.find(x => x.idx === f.idx) || f : f);
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    markCurrent(); schedulePreview();
+  }
+}
+async function poll(){
+  const j = await api("");
+  const running = ["extracting", "translating", "queued", "waiting"].includes(j.status);
+  document.getElementById("status").textContent = j.status;
+  let m = j.message || "";
+  if (!running && j.pending > 0) m = `${m ? m + " · " : ""}${j.pending} segment${j.pending > 1 ? "s" : ""} not translated yet`;
+  if (j.queue_stage === "translate" && j.queue_pos > 0) m += ` · #${j.queue_pos} in queue`;
+  document.getElementById("message").textContent = m;
+  const err = j.status === "error";
+  document.getElementById("errbox").style.display = err ? "" : "none";
+  document.getElementById("errtext").textContent = err ? (j.message || "No reason was given.") : "";
+  const cont = document.getElementById("btnContinue");
+  cont.style.display = !running && j.pending > 0 ? "" : "none";
+  cont.textContent = j.progress > 0 ? "▶ Continue translation" : "▶ Translate";
+  document.getElementById("btnSkipAI").style.display = ["extracting","queued"].includes(j.status) && /with AI|AI reading/.test(j.message || "") ? "" : "none";
+  document.getElementById("btnStop").style.display = ["translating", "waiting"].includes(j.status) ? "" : "none";
+  document.getElementById("bar").style.width = j.total ? (100 * j.progress / j.total) + "%" : (j.status === "done" ? "100%" : "0");
+  if (["extracting", "translating", "queued", "waiting"].includes(j.status)) { await refresh(); setTimeout(poll, 1500); }
+  else { await refresh(); }
+}
+render(); poll();
+
+// ---- side-by-side view: original | segments | translation preview
+let VIEW = 0, PAGES = null, curIdx = null, trTimer = null;
+async function pageSizes(){
+  if (PAGES === null) { try { PAGES = (await api("pages")).original || []; } catch(e) { PAGES = []; } }
+  return PAGES;
+}
+function setView(v){
+  VIEW = +v || 0;
+  try { localStorage.setItem("ot_view", String(VIEW)); } catch(e) {}
+  document.getElementById("viewmode").value = String(VIEW);
+  document.getElementById("ws").className = "ws" + (VIEW ? " v" + VIEW : "");
+  document.body.classList.toggle("wide", VIEW > 0);
+  document.getElementById("paneOrig").style.display = hasO() ? "" : "none";
+  document.getElementById("paneTr").style.display = hasT() ? "" : "none";
+  fitHeader();
+  if (hasO()) loadOriginal();
+  if (hasT()) refreshPreview();
+  setTimeout(fitWord, 50);
+}
+function fitHeader(){
+  const h = document.querySelector(".card.sticky");
+  const nav = document.querySelector("body > header");
+  if (h) document.documentElement.style.setProperty("--hdr", (h.offsetHeight + (nav ? nav.offsetHeight : 0) + 8) + "px");
+}
+window.addEventListener("resize", fitHeader);
+function pageHtml(kind, n, p, v){
+  return `<div class="pg" data-page="${n}" style="aspect-ratio:${p[0]}/${p[1]}"><img loading="lazy" ` +
+         `src="/job/${JOB}/page/${kind}/${n}.png${v ? "?v=" + v : ""}" alt="page ${n + 1}"><div class="hl"></div></div>`;
+}
+async function loadOriginal(){
+  const pane = document.getElementById("paneOrig");
+  if (pane.dataset.done) return;
+  const pages = await pageSizes();
+  pane.dataset.done = 1;
+  if (!pages.length) return loadOriginalDoc(pane);
+  pane.innerHTML = `<div class="ptitle"><b>Original</b>
+      <span class="vbar">
+        <button title="Zoom out (Ctrl + wheel)" onclick="vZoom(-0.25)">−</button><span class="zl" id="vz">100%</span>
+        <button title="Zoom in (Ctrl + wheel)" onclick="vZoom(0.25)">+</button>
+        <button title="Fit the page to the width of this panel" onclick="vZoom(0, 1)">Fit</button><span class="sep"></span>
+        <button title="Previous page" onclick="vGo(-1)">◀</button>
+        <input id="vpage" value="1" title="Page" onchange="vGo(0, +this.value)"><span>/ ${pages.length}</span>
+        <button title="Next page" onclick="vGo(1)">▶</button><span class="sep"></span>
+        <button title="Rotate the pages (for scans that are sideways)" onclick="vRotate()">⟳</button>
+        <a href="/job/${JOB}/original" target="_blank" title="Open the original file in its own window"><button>Open ↗</button></a>
+      </span><button class="pclose" title="Hide this pane" onclick="hidePane('o')">✕</button></div><div id="origpages"></div>`;
+  renderOrigPages();
+  pane.addEventListener("scroll", vTrackPage);
+  pane.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); vZoom(e.deltaY < 0 ? 0.1 : -0.1); } }, {passive: false});
+  if (curIdx !== null) showSeg(curIdx, true);
+}
+// ---- the original Word / Excel / text file (read only)
+let ORIG = null, OZ = 0;
+try { OZ = +(localStorage.getItem("ot_oz") || 0) || 0; } catch(e) {}
+async function loadOriginalDoc(pane){
+  pane.innerHTML = `<div class="none">Opening the original…</div>`;
+  const r = await fetch(`/api/job/${JOB}/original_view`).then(x => x.json()).catch(e => ({kind: "error", error: String(e)}));
+  ORIG = r;
+  const tools = `<div class="ptitle"><b>Original</b>
+      <span class="vbar">
+        <button title="Zoom out (Ctrl + wheel)" onclick="oZoom(-0.1)">−</button><span class="zl" id="ozl">100%</span>
+        <button title="Zoom in (Ctrl + wheel)" onclick="oZoom(0.1)">+</button>
+        <button title="${r.kind === "sheet" ? "Normal size" : "Fit the page to the width of this panel"}" onclick="oZoom(0)">${r.kind === "sheet" ? "100%" : "Fit"}</button><span class="sep"></span>
+        <a href="/job/${JOB}/original" target="_blank" title="Open the original file with its own program"><button>Open ↗</button></a>
+      </span><button class="pclose" title="Hide this pane" onclick="hidePane('o')">✕</button></div>`;
+  if (r.kind === "none" || r.kind === "error") {
+    pane.innerHTML = tools + `<div class="none">${r.kind === "error" ? "The original could not be shown: " + esc(r.error) + "<br><br>" :
+      "No preview for this kind of file.<br><br>"}<a href="/job/${JOB}/original" target="_blank">Open the original file</a></div>`;
+    return;
+  }
+  if (r.kind === "sheet") {
+    pane.innerHTML = tools + `<div class="ozoom"><div class="osheet opage" id="opage">${r.html}</div></div>`;
+  } else {
+    const p = r.page, f = r.font || {size: 11, name: "Calibri"};
+    pane.innerHTML = tools + `<div class="ozoom"><div class="wpage opage" id="opage" spellcheck="false"
+      style="width:${p.width}pt; min-height:${p.height}pt; padding:${p.top}pt ${p.right}pt ${p.bottom}pt ${p.left}pt; font-family:'${f.name}'; font-size:${f.size}pt">${r.html}</div></div>`;
+  }
+  const page = document.getElementById("opage");
+  page.querySelectorAll("[contenteditable]").forEach(x => x.removeAttribute("contenteditable"));
+  page.addEventListener("click", e => {
+    const el = e.target.closest("[data-seg]"); if (!el) return;
+    const idx = +el.dataset.seg; showSeg(idx, false);
+    const row = document.getElementById("r" + idx);
+    if (row) { row.scrollIntoView({block: "center", behavior: "smooth"}); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1200); }
+  });
+  pane.addEventListener("wheel", e => { if (e.ctrlKey && ORIG) { e.preventDefault(); oZoom(e.deltaY < 0 ? 0.1 : -0.1); } }, {passive: false});
+  fitOrig();
+  if (curIdx !== null) markOrig(curIdx);
+}
+function origFit(){
+  const pane = document.getElementById("paneOrig");
+  if (!ORIG || ORIG.kind === "sheet" || !ORIG.page) return 1;
+  return Math.min(1.5, Math.max(0.3, (pane.clientWidth - 24) / (ORIG.page.width * 96 / 72 + 6)));
+}
+function fitOrig(){
+  const z = document.querySelector("#paneOrig .ozoom"); if (!z) return;
+  const s = OZ || origFit();
+  z.style.zoom = s;
+  const l = document.getElementById("ozl"); if (l) l.textContent = Math.round(s * 100) + "%";
+}
+function oZoom(step){
+  const cur = OZ || origFit();
+  OZ = step === 0 ? 0 : Math.min(3, Math.max(0.3, Math.round((cur + step) * 100) / 100));
+  try { localStorage.setItem("ot_oz", String(OZ)); } catch(e) {}
+  fitOrig();
+}
+window.addEventListener("resize", fitOrig);
+function markOrig(idx){
+  const page = document.getElementById("opage"); if (!page) return;
+  page.querySelectorAll("[data-seg].cur").forEach(x => x.classList.remove("cur"));
+  const s = SEGS.find(x => x.idx === idx);
+  const host = s && s.meta && s.meta.part_of !== undefined ? s.meta.part_of : null;
+  const el = page.querySelector(`[data-seg="${idx}"]`) || (host !== null ? page.querySelector(`[data-seg="${host}"]`) : null);
+  if (!el) return;
+  el.classList.add("cur");
+  const pane = document.getElementById("paneOrig");
+  const r = el.getBoundingClientRect(), pr = pane.getBoundingClientRect();
+  const top = r.top - pr.top + pane.scrollTop - pane.clientHeight / 3;
+  const left = r.left - pr.left + pane.scrollLeft - 40;
+  pane.scrollTo({top: Math.max(0, top), left: ORIG && ORIG.kind === "sheet" ? Math.max(0, left) : pane.scrollLeft, behavior: "smooth"});
+}
+
+// ---- viewer tools for the original: zoom, pages, rotate
+let VZ = 1, VROT = 0;
+try { VZ = +(localStorage.getItem("ot_vz") || 1) || 1; VROT = +(localStorage.getItem("ot_vrot") || 0) || 0; } catch(e) {}
+function renderOrigPages(){
+  const box = document.getElementById("origpages"); if (!box || !PAGES) return;
+  const dpi = VZ >= 1.4 ? 200 : 110, side = VROT % 180 !== 0;
+  box.style.width = (VZ * 100) + "%";
+  box.innerHTML = PAGES.map((p, n) => {
+    const w = side ? p[1] : p[0], h = side ? p[0] : p[1];
+    return `<div class="pg" data-page="${n}" style="aspect-ratio:${w}/${h}"><img loading="lazy" ` +
+      `src="/job/${JOB}/page/orig/${n}.png?dpi=${dpi}&rot=${VROT}" alt="page ${n + 1}"><div class="hl"></div></div>`;
+  }).join("");
+  document.getElementById("vz").textContent = Math.round(VZ * 100) + "%";
+  try { localStorage.setItem("ot_vz", String(VZ)); localStorage.setItem("ot_vrot", String(VROT)); } catch(e) {}
+}
+function vZoom(step, set){
+  const pane = document.getElementById("paneOrig");
+  const before = pane.scrollTop / Math.max(1, pane.scrollHeight);
+  const old = VZ;
+  VZ = set ? set : Math.min(4, Math.max(0.5, Math.round((VZ + step) * 100) / 100));
+  const box = document.getElementById("origpages");
+  if ((old >= 1.4) !== (VZ >= 1.4)) renderOrigPages();     // switch to sharper (or lighter) pictures
+  else { box.style.width = (VZ * 100) + "%"; document.getElementById("vz").textContent = Math.round(VZ * 100) + "%";
+         try { localStorage.setItem("ot_vz", String(VZ)); } catch(e) {} }
+  pane.scrollTop = before * pane.scrollHeight;
+  if (curIdx !== null) showSeg(curIdx, false);
+}
+function vRotate(){ VROT = (VROT + 90) % 360; renderOrigPages(); if (curIdx !== null) showSeg(curIdx, true); }
+function vGo(step, to){
+  const pane = document.getElementById("paneOrig");
+  const cur = +document.getElementById("vpage").value || 1;
+  const n = Math.min(PAGES.length, Math.max(1, to || cur + step));
+  const pg = pane.querySelector(`#origpages .pg[data-page="${n - 1}"]`);
+  if (pg) pane.scrollTo({top: pg.offsetTop - 30, behavior: "smooth"});
+  document.getElementById("vpage").value = n;
+}
+function vTrackPage(){
+  const pane = document.getElementById("paneOrig"), inp = document.getElementById("vpage");
+  if (!inp || document.activeElement === inp) return;
+  let n = 1;
+  pane.querySelectorAll("#origpages .pg").forEach(pg => { if (pg.offsetTop - 60 <= pane.scrollTop) n = +pg.dataset.page + 1; });
+  inp.value = n;
+}
+function rotBox(b, pw, rot){
+  // where a box of the page (pt) lands on the picture, in % of the picture, after rotating clockwise
+  const [W, H] = pw, [x0, y0, x1, y1] = b;
+  if (rot === 90)  return [(H - y1) / H, x0 / W, (y1 - y0) / H, (x1 - x0) / W];
+  if (rot === 180) return [(W - x1) / W, (H - y1) / H, (x1 - x0) / W, (y1 - y0) / H];
+  if (rot === 270) return [y0 / H, (W - x1) / W, (y1 - y0) / H, (x1 - x0) / W];
+  return [x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H];
+}
+async function refreshPreview(){
+  const pane = document.getElementById("paneTr");
+  if (pane.style.display === "none") return;
+  if (TRMODE === "word") return loadWord(!WORD.edited && !!document.getElementById("wpage"));
+  const pages = await pageSizes();
+  if (!pages.length) {
+    pane.innerHTML = `<div class="none">A live preview of the translation is shown for PDFs, scans and photos.<br><br>` +
+                     `For Word and Excel files, use <b>Export translated file</b> and open it in Word or Excel.</div>`;
+    return;
+  }
+  if (!pane.querySelector("#trpages")) pane.innerHTML = wordHeader() + `<div id="trpages"></div>`;
+  const st = document.getElementById("trstate");
+  st.textContent = "updating…";
+  const r = await fetch(`/api/job/${JOB}/preview`, {method: "POST"}).then(x => x.json()).catch(e => ({error: String(e)}));
+  if (r.error) { st.textContent = "preview not available: " + r.error; return; }
+  st.textContent = "";
+  const keep = pane.scrollTop;
+  document.getElementById("trpages").innerHTML =
+    Array.from({length: r.pages}, (_, n) => pageHtml("tr", n, pages[n] || pages[0], r.v)).join("");
+  pane.scrollTop = keep;
+  if (curIdx !== null) showSeg(curIdx, false);
+}
+function schedulePreview(){
+  // after edits or new translations: update the preview at most every few seconds
+  if (!hasT() || trTimer || (TRMODE === "word" && WORD.edited)) return;
+  trTimer = setTimeout(() => { trTimer = null; refreshPreview(); }, 3000);
+}
+function markCurrent(){
+  document.querySelectorAll("tr.seg.current").forEach(r => r.classList.remove("current"));
+  const row = curIdx !== null && document.getElementById("r" + curIdx);
+  if (row) row.classList.add("current");
+}
+function showSeg(idx, scroll = true){
+  curIdx = idx;
+  markCurrent();
+  if (TRMODE === "word") markWord(idx);
+  if (VIEW && ORIG) markOrig(idx);
+  const s = SEGS.find(x => x.idx === idx);
+  if (!VIEW || !s || !s.meta || s.meta.page === undefined || !s.meta.bbox || !PAGES || !PAGES.length) return;
+  const pw = PAGES[s.meta.page] || PAGES[0], b = s.meta.bbox;
+  for (const id of ["paneOrig", "paneTr"]) {
+    const pane = document.getElementById(id);
+    if (pane.style.display === "none") continue;
+    pane.querySelectorAll(".hl").forEach(h => h.style.display = "none");
+    const pg = pane.querySelector(`.pg[data-page="${s.meta.page}"]`);
+    if (!pg) continue;
+    const [l, t, w, h] = rotBox(b, pw, id === "paneOrig" ? VROT : 0);
+    Object.assign(pg.querySelector(".hl").style, {display: "block",
+      left: (100 * l) + "%", top: (100 * t) + "%", width: (100 * w) + "%", height: (100 * h) + "%"});
+    if (scroll) {
+      const y = pg.offsetTop + pg.offsetHeight * t - pane.clientHeight / 3;
+      const x = pg.offsetLeft + pg.offsetWidth * l - pane.clientWidth / 4;
+      pane.scrollTo({top: Math.max(0, y), left: Math.max(0, x), behavior: "smooth"});
+    }
+  }
+}
+document.addEventListener("focusin", e => {
+  const tr = e.target.closest && e.target.closest("tr.seg");
+  if (tr && VIEW) showSeg(+tr.id.slice(1));
+});
+document.addEventListener("click", e => {
+  const tr = e.target.closest && e.target.closest("tr.seg");
+  if (tr && VIEW && !e.target.closest("button")) showSeg(+tr.id.slice(1));
+});
+
+// ---- which panes, and their sizes
+function hasO(){ return VIEW === 1 || VIEW === 2; }
+function hasT(){ return VIEW === 2 || VIEW === 3; }
+function hidePane(which){
+  const next = which === "o" ? {1: 0, 2: 3}[VIEW] : {2: 1, 3: 0}[VIEW];
+  if (next !== undefined) setView(next);
+}
+(function(){
+  const ws = document.getElementById("ws");
+  try {
+    for (const v of ["--wo", "--wt", "--wt3"]) {
+      const w = localStorage.getItem("ot_" + v.slice(2)); if (w) ws.style.setProperty(v, w);
+    }
+  } catch(e) {}
+  function drag(split, varOf, paneId, sign){
+    split.addEventListener("mousedown", e => {
+      e.preventDefault();
+      const varName = varOf();
+      const pane = document.getElementById(paneId), x0 = e.clientX, w0 = pane.getBoundingClientRect().width;
+      const total = ws.getBoundingClientRect().width;
+      document.body.classList.add("dragging");
+      let raf = 0;
+      const move = ev => {
+        const w = Math.min(total - 340, Math.max(200, w0 + sign * (ev.clientX - x0)));
+        ws.style.setProperty(varName, (100 * w / total).toFixed(2) + "%");
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; fitWord(); });
+      };
+      const up = () => {
+        document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+        document.body.classList.remove("dragging"); fitWord();
+        try { localStorage.setItem("ot_" + varName.slice(2), ws.style.getPropertyValue(varName)); } catch(e) {}
+      };
+      document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+    });
+    split.addEventListener("dblclick", () => {
+      const varName = varOf();
+      ws.style.removeProperty(varName);
+      try { localStorage.removeItem("ot_" + varName.slice(2)); } catch(e) {}
+      fitWord();
+    });
+  }
+  drag(document.getElementById("split1"), () => "--wo", "paneOrig", 1);
+  drag(document.getElementById("split2"), () => VIEW === 3 ? "--wt3" : "--wt", "paneTr", -1);
+  document.getElementById("paneTr").addEventListener("wheel", e => {
+    if (e.ctrlKey && document.getElementById("wpage")) { e.preventDefault(); wZoom(e.deltaY < 0 ? 0.1 : -0.1); }
+  }, {passive: false});
+})();
+
+// ---- the translation as an editable Word page (right pane)
+let TRMODE = "word", WORD = {edited: false, page: null}, wordTimer = null, wordLoading = false;
+try { TRMODE = localStorage.getItem("ot_trmode") || "word"; } catch(e) {}
+const FONTS = ["Times New Roman", "Arial", "Calibri", "Cambria", "Tahoma", "Verdana"];
+const SIZES = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28];
+function setTrMode(m){
+  TRMODE = m; try { localStorage.setItem("ot_trmode", m); } catch(e) {}
+  const pane = document.getElementById("paneTr"); pane.innerHTML = ""; WORD.page = null;
+  refreshPreview();
+}
+function wordHeader(){
+  return `<div class="ptitle"><b>Translation</b>
+    <select onchange="setTrMode(this.value)" style="font-size:12px">
+      <option value="word" ${TRMODE === "word" ? "selected" : ""}>Word (editable)</option>
+      <option value="pdf" ${TRMODE === "pdf" ? "selected" : ""}>PDF preview</option></select>
+    ${TRMODE === "word" ? `<span class="vbar"><button title="Zoom out (Ctrl + wheel)" onclick="wZoom(-0.1)">−</button><span class="zl" id="wzl">100%</span><button title="Zoom in (Ctrl + wheel)" onclick="wZoom(0.1)">+</button><button title="Fit the page to this panel" onclick="wZoom(0)">Fit</button></span>` : ""}
+    <span id="trstate"></span>
+    ${TRMODE === "word" ? `<a href="/job/${JOB}/word.docx" onclick="return downloadWord(event)" title="Download this Word file"><button style="padding:1px 7px;font-size:12px">⬇ Word</button></a>
+      <button style="padding:1px 7px;font-size:12px" title="Build the Word page again from the segments (your formatting in this view is lost)" onclick="rebuildWord()">↻ Rebuild</button>` :
+      `<button onclick="refreshPreview()" title="Update the preview" style="padding:1px 7px;font-size:12px">↻</button>`}
+    <button class="pclose" title="Hide this pane" onclick="hidePane('t')">✕</button></div>`;
+}
+function wordToolbar(){
+  const b = (cmd, label, title, arg) => `<button onmousedown="event.preventDefault()" onclick="wcmd('${cmd}'${arg ? `,'${arg}'` : ""})" title="${title}">${label}</button>`;
+  return `<div class="wbar" onmousedown="captureRange(); if(event.target.tagName==='BUTTON')event.preventDefault()" onfocusin="captureRange()">
+    ${b("undo", "↶", "Undo (Ctrl+Z)")}${b("redo", "↷", "Redo (Ctrl+Y)")}<span class="sep"></span>
+    <select title="Font" onchange="wcmd('fontName', this.value); this.selectedIndex=0"><option>Font</option>${FONTS.map(f => `<option style="font-family:'${f}'">${f}</option>`).join("")}</select>
+    <select title="Font size" onchange="wsize(this.value); this.selectedIndex=0"><option>Size</option>${SIZES.map(s => `<option>${s}</option>`).join("")}</select><span class="sep"></span>
+    ${b("bold", "<b>B</b>", "Bold (Ctrl+B)")}${b("italic", "<i>I</i>", "Italic (Ctrl+I)")}${b("underline", "<u>U</u>", "Underline (Ctrl+U)")}${b("strikeThrough", "<s>S</s>", "Strikethrough")}
+    <input type="color" title="Text colour" value="#c00000" onchange="wcmd('foreColor', this.value)">
+    <input type="color" title="Highlight" value="#ffff00" onchange="wcmd('hiliteColor', this.value)"><span class="sep"></span>
+    ${b("justifyLeft", "⯇≡", "Align left")}${b("justifyCenter", "≡", "Center")}${b("justifyRight", "≡⯈", "Align right")}${b("justifyFull", "☰", "Justify")}<span class="sep"></span>
+    ${b("insertUnorderedList", "•≡", "Bullets")}${b("insertOrderedList", "1.≡", "Numbering")}${b("outdent", "⇤", "Decrease indent")}${b("indent", "⇥", "Increase indent")}<span class="sep"></span>
+    ${b("removeFormat", "T̸", "Clear formatting")}</div>`;
+}
+async function loadWord(rebuild){
+  const pane = document.getElementById("paneTr");
+  if (wordLoading) return;
+  wordLoading = true;
+  try {
+    if (!pane.querySelector(".ptitle")) pane.innerHTML = wordHeader() + `<div class="none">Building the Word version…</div>`;
+    const st = document.getElementById("trstate"); if (st) st.textContent = "updating…";
+    const r = await fetch(`/api/job/${JOB}/word${rebuild ? "?rebuild=1" : ""}`).then(x => x.json()).catch(e => ({error: String(e)}));
+    if (r.available === false) {
+      pane.innerHTML = wordHeader() + `<div class="none">The Word view is available for Word files, PDFs, scans and photos.<br><br>For Excel and text files, use <b>Export translated file</b>.</div>`;
+      return;
+    }
+    if (r.error) { pane.innerHTML = wordHeader() + `<div class="none">The Word version could not be built: ${esc(r.error)}</div>`; return; }
+    WORD.edited = !!r.edited; WORD.page = r.page;
+    const p = r.page, f = r.font || {size: 12, name: "Times New Roman"};
+    const keep = pane.scrollTop;
+    pane.innerHTML = wordHeader() + wordToolbar() +
+      `<div class="wnote">${WORD.edited ? "Edited here · saved automatically · used for <b>Export</b>" : "Edit like in Word. Changes are saved automatically and used for <b>Export</b>; changed sentences also update the segments."}</div>` +
+      `<div class="wzoom"><div class="wpage" id="wpage" contenteditable="true" spellcheck="false"
+        style="width:${p.width}pt; min-height:${p.height}pt; padding:${p.top}pt ${p.right}pt ${p.bottom}pt ${p.left}pt; font-family:'${f.name}'; font-size:${f.size}pt">${r.html}</div></div>`;
+    pane.scrollTop = keep;
+    try { document.execCommand("styleWithCSS", false, false); } catch(e) {}
+    fitWord();
+    const page = document.getElementById("wpage");
+    page.addEventListener("input", () => { WORD.edited = true; queueWordSave(); });
+    page.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveWord(); } });
+    page.addEventListener("click", e => {
+      const el = e.target.closest("[data-seg]"); if (!el) return;
+      const idx = +el.dataset.seg; showSeg(idx, true);
+      const row = document.getElementById("r" + idx); if (row) row.scrollIntoView({block: "center", behavior: "smooth"});
+    });
+    if (curIdx !== null) markWord(curIdx);
+  } finally { wordLoading = false; }
+}
+let WZ = 0;                       // Word page zoom; 0 = fit the pane
+try { WZ = +(localStorage.getItem("ot_wz") || 0) || 0; } catch(e) {}
+function fitWord(){
+  const pane = document.getElementById("paneTr"), z = pane && pane.querySelector(".wzoom");
+  if (!z || !WORD.page) return;
+  const pagePx = WORD.page.width * 96 / 72 + 6;
+  const fit = Math.min(1.5, Math.max(0.3, (pane.clientWidth - 24) / pagePx));
+  const s = WZ || fit;
+  z.style.transform = ""; z.style.width = ""; z.style.marginBottom = "";
+  z.style.zoom = s;
+  const l = document.getElementById("wzl"); if (l) l.textContent = Math.round(s * 100) + "%";
+}
+function wZoom(step){
+  const pane = document.getElementById("paneTr"), pagePx = WORD.page ? WORD.page.width * 96 / 72 + 6 : 800;
+  const cur = WZ || Math.min(1.5, Math.max(0.3, (pane.clientWidth - 24) / pagePx));
+  WZ = step === 0 ? 0 : Math.min(2.5, Math.max(0.3, Math.round((cur + step) * 100) / 100));
+  try { localStorage.setItem("ot_wz", String(WZ)); } catch(e) {}
+  fitWord();
+}
+window.addEventListener("resize", fitWord);
+let wordRange = null, frozen = false;
+function currentRange(){
+  const sel = getSelection(), page = document.getElementById("wpage");
+  return page && sel.rangeCount && page.contains(sel.getRangeAt(0).commonAncestorContainer) ? sel.getRangeAt(0).cloneRange() : null;
+}
+document.addEventListener("selectionchange", () => {
+  // remember the selection in the Word page: clicking a toolbar list or colour box takes it away
+  if (frozen) return;
+  const r = currentRange(); if (r) wordRange = r;
+});
+function captureRange(){
+  // the moment a toolbar control is pressed: keep the text selection as it is now
+  if (!frozen) { const r = currentRange(); if (r) wordRange = r; }
+  frozen = true;
+}
+function afterCommand(){
+  const r = currentRange(); if (r) wordRange = r;
+  setTimeout(() => { frozen = false; }, 0);
+}
+function restoreRange(){
+  // formatting commands only work while the page has the focus and the text is selected
+  const page = document.getElementById("wpage");
+  if (!page) return;
+  const r = wordRange;
+  if (document.activeElement !== page) page.focus({preventScroll: true});
+  if (r && page.contains(r.commonAncestorContainer)) {
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+}
+function wcmd(cmd, arg){
+  restoreRange();
+  document.execCommand(cmd, false, arg || null);
+  afterCommand();
+  WORD.edited = true; queueWordSave();
+}
+function wsize(pt){
+  const page = document.getElementById("wpage"); restoreRange();
+  document.execCommand("fontSize", false, "7");
+  // keep the elements the browser made, only give them the size: moving the text would lose the selection
+  page.querySelectorAll('font[size="7"]').forEach(f => { f.removeAttribute("size"); f.style.fontSize = pt + "pt"; });
+  afterCommand();
+  WORD.edited = true; queueWordSave();
+}
+const normT = t => (t || "").replace(/\s+/g, " ").trim();
+function queueWordSave(){ clearTimeout(wordTimer); wordTimer = setTimeout(saveWord, 1200); }
+async function saveWord(){
+  clearTimeout(wordTimer);
+  const page = document.getElementById("wpage"); if (!page) return;
+  const updates = [];
+  page.querySelectorAll("[data-seg]").forEach(el => {
+    const t = normT(el.innerText);
+    if (t && t !== el.dataset.src) { updates.push({idx: +el.dataset.seg, text: t}); el.dataset.src = t; }
+  });
+  const st = document.getElementById("trstate"); if (st) st.textContent = "saving…";
+  const r = await fetch(`/api/job/${JOB}/word`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({html: cleanHtml(page), updates})}).then(x => x.json()).catch(() => null);
+  if (st) st.textContent = r ? "saved" : "could not save";
+  (r && r.changed || []).forEach(c => {
+    const s = SEGS.find(x => x.idx === c.idx);
+    if (s) { s.target = c.target; s.status = c.status; s.qa = c.qa; replaceRowQuiet(s); }
+  });
+}
+function cleanHtml(page){
+  const c = page.cloneNode(true);
+  c.querySelectorAll(".cur").forEach(x => x.classList.remove("cur"));
+  c.querySelectorAll('[class=""]').forEach(x => x.removeAttribute("class"));
+  return c.innerHTML;
+}
+async function downloadWord(e){
+  e.preventDefault(); await saveWord(); location.href = `/job/${JOB}/word.docx`; return false;
+}
+async function rebuildWord(){
+  if (WORD.edited && !confirm("Build the Word page again from the segments? Formatting you changed in this view will be lost.")) return;
+  WORD.edited = false; await loadWord(true);
+}
+function setTextKeepStyle(el, text){
+  let n = el;
+  while (n.children.length === 1 && n.childNodes.length === 1) n = n.children[0];
+  n.textContent = text;
+}
+function replaceRowQuiet(s){
+  const row = document.getElementById("r" + s.idx);
+  if (row) row.outerHTML = rowHtml(s);
+  markCurrent();
+}
+function syncWordSeg(s){
+  // a segment changed in the list: update its paragraph in the Word page (if not reworded there)
+  const page = document.getElementById("wpage");
+  if (!page || TRMODE !== "word") return;
+  if (!WORD.edited) { schedulePreview(); return; }
+  const el = page.querySelector(`[data-seg="${s.idx}"]`);
+  const t = normT((s.target || "").replace(/<\/?g\d+>/g, ""));
+  if (el && t && normT(el.innerText) === el.dataset.src && t !== el.dataset.src) {
+    setTextKeepStyle(el, t); el.dataset.src = t; queueWordSave();
+  }
+}
+function markWord(idx){
+  const page = document.getElementById("wpage"); if (!page) return;
+  page.querySelectorAll("[data-seg].cur").forEach(x => x.classList.remove("cur"));
+  const el = page.querySelector(`[data-seg="${idx}"]`);
+  if (el) { el.classList.add("cur"); const pane = document.getElementById("paneTr");
+    const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight / 3;
+    pane.scrollTo({top: Math.max(0, top), behavior: "smooth"}); }
+}
+// restore the layout last used (after everything above is defined)
+(function(){
+  let v = 0;
+  try { v = +(localStorage.getItem("ot_view") || 0); } catch(e) {}
+  if (v) setView(v);
+})();
+</script>
+{% endblock %}

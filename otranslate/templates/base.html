@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}Offline Translator{% endblock %}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1d2330; --muted:#6b7280; --line:#e3e6eb; --bg:#f6f7f9; --card:#fff; --accent:#0f5c8c;
+          --good:#1f7a4d; --warn:#b26a00; --bad:#b3261e; --tm:#6b4fa8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#12324a; color:#fff; padding:10px 24px; display:flex; align-items:center; gap:28px;
+           position:sticky; top:0; z-index:100; }
+  header b { font-size:16px; letter-spacing:.2px; }
+  header nav a { color:#cfe3f1; text-decoration:none; margin-right:18px; }
+  header nav a:hover { color:#fff; }
+  header .lock { margin-left:auto; font-size:12px; color:#9cc7e3; }
+  main { padding:20px 24px; max-width:1500px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-bottom:16px; }
+  h1 { font-size:20px; margin:0 0 12px; } h2 { font-size:16px; margin:0 0 10px; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+  button, .btn { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 12px; cursor:pointer; color:var(--ink); text-decoration:none; display:inline-block; }
+  button:hover, .btn:hover { border-color:#b8c0cc; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .primary:hover { background:#0b4a72; }
+  .danger { color:var(--bad); }
+  input[type=text], input[type=number], select, textarea { font:inherit; border:1px solid #cfd5dd; border-radius:6px; padding:6px 8px; background:#fff; color:var(--ink); }
+  textarea { width:100%; resize:vertical; }
+  .muted { color:var(--muted); } .small { font-size:12px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600; border:1px solid; }
+  .s-new { color:var(--muted); } .s-mt { color:var(--accent); } .s-tm { color:var(--tm); }
+  .s-edited { color:var(--warn); } .s-approved { color:var(--good); } .s-error { color:var(--bad); }
+  .msg { padding:8px 12px; border-radius:6px; background:#eef6fb; border:1px solid #cfe3f1; margin-bottom:12px; }
+  .err { background:#fdeeee; border-color:#f3c4c1; color:var(--bad); }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .bar { height:6px; background:#e7ebf0; border-radius:3px; overflow:hidden; min-width:200px; flex:1; }
+  .bar i { display:block; height:100%; background:var(--accent); width:0; transition:width .3s; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header>
+  <b>Offline Translator</b>
+  <nav><a href="/">Documents</a><a href="/memory">Memory &amp; Glossary</a><a href="/align">Align</a><a href="/learning">Learning</a><a href="/settings">Settings</a></nav>
+  <span class="lock">Local only · 127.0.0.1 · nothing leaves this computer · version {{ VERSION }}</span>
+</header>
+<script>
+  // the top bar stays at the top; other sticky parts of a page sit just below it
+  (function(){
+    const fit = () => { const h = document.querySelector("body > header");
+      if (h) document.documentElement.style.setProperty("--nav", h.offsetHeight + "px"); };
+    fit(); window.addEventListener("resize", fit); window.addEventListener("load", fit);
+  })();
+</script>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

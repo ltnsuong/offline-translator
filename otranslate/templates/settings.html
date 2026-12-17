@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Settings · Offline Translator{% endblock %}
+{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<form method="post">
+<div class="card">
+  <h1>Translation model</h1>
+  {% if model_error %}<div class="msg err">{{ model_error }}<br>Open the Ollama app, then reload this page.</div>{% endif %}
+  <div class="row">
+    <label>Model {% if models %}<select name="model" style="width:260px">
+      {% if s.model not in models %}<option value="{{ s.model }}" selected>{{ s.model }} (not installed)</option>{% endif %}
+      {% for m in models %}<option value="{{ m }}" {% if m == s.model %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>{% else %}<input type="text" name="model" value="{{ s.model }}" style="width:260px">{% endif %}</label>
+    <label>Ollama address <input type="text" name="ollama_url" value="{{ s.ollama_url }}" style="width:220px"></label>
+  </div>
+  <p class="small muted">Installed models: {{ models|join(", ") if models else "none found" }}.
+    Install one in Terminal, e.g. <code>ollama pull translategemma:12b</code> (best quality on 16 GB+ RAM) or
+    <code>ollama pull translategemma:4b</code> (8 GB RAM). The address must stay on this computer (127.0.0.1).</p>
+  <div class="row">
+    <label>Documents translated at the same time
+      <select name="parallel_documents">{% for n in [1, 2, 3, 4] %}<option value="{{n}}" {% if s.parallel_documents == n %}selected{% endif %}>{{n}}</option>{% endfor %}</select></label>
+    <span class="small muted">All documents in the queue always take turns. More than 1 only helps on a Mac/PC with plenty of memory
+      (16 GB+); on 8 GB keep 1.</span>
+  </div>
+  <div style="margin-top:8px">
+    <b class="small">Speed</b><br>
+    <label class="small"><input type="checkbox" name="batch_short" value="1" {% if s.get('batch_short', True) %}checked{% endif %}>
+      Translate short lines (table cells, headings) several in one request - much faster on a laptop</label><br>
+    <label class="small"><input type="checkbox" name="warm_up" value="1" {% if s.get('warm_up', True) %}checked{% endif %}>
+      Load the translation model while a document is being read, so translating starts at once</label><br>
+    <span class="small muted">Scanned pages are read several at a time (one per processor core). The biggest speed-up on a laptop
+      without a graphics card is a smaller model: <code>translategemma:4b</code> is about 3 times faster than 12b.</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <input type="text" id="tt" value="Áp suất vỉa ban đầu là 285 bar." style="width:420px">
+    <select id="ts">{% for k, v in LANGS.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select> →
+    <select id="tg">{% for k, v in LANGS.items() %}<option value="{{k}}" {% if k=='ru' %}selected{% endif %}>{{v}}</option>{% endfor %}</select>
+    <button type="button" onclick="testModel()">Test model</button>
+  </div>
+  <p id="tout" class="small"></p>
+</div>
+<div class="card">
+  <h1>Reading scans (OCR)</h1>
+  <label>Engine <select name="ocr_engine">
+    <option value="auto" {% if s.ocr_engine == 'auto' %}selected{% endif %}>Automatic: Tesseract with layout, tables and accent correction (recommended); AI only for documents you tick</option>
+    <option value="vision" {% if s.ocr_engine == 'vision' %}selected{% endif %} {% if not engines.vision_models %}disabled{% endif %}>AI vision model for every scan: most accurate, slowest{% if not engines.vision_models %} (no vision model installed){% endif %}</option>
+    <option value="tesseract" {% if s.ocr_engine == 'tesseract' %}selected{% endif %}>Tesseract: fast, light</option>
+  </select></label>
+  <label>AI vision model <select name="vision_model">
+    <option value="" {% if not s.get('vision_model') %}selected{% endif %}>Best installed{% if engines.vision_pick %} ({{ engines.vision_pick }}){% endif %}</option>
+    {% for m in engines.vision_models %}<option value="{{m}}" {% if s.get('vision_model') == m %}selected{% endif %}>{{m}}</option>{% endfor %}
+  </select></label>
+  <label>Read with AI <select name="vision_scope">
+    <option value="auto" {% if s.get('vision_scope','auto') == 'auto' %}selected{% endif %}>Automatic: everything if the computer has a graphics card for AI, otherwise only the doubtful parts</option>
+    <option value="doubtful" {% if s.get('vision_scope') == 'doubtful' %}selected{% endif %}>Only the doubtful parts (capitals, low confidence, corrected accents) - faster</option>
+    <option value="all" {% if s.get('vision_scope') == 'all' %}selected{% endif %}>Everything - most accurate, slowest</option>
+  </select></label>
+  <p class="small muted">The AI vision model looks at each block of the scan like a person does and reads the words with their
+    accents, then the app keeps the original layout around them. It runs in Ollama on this computer; nothing is sent anywhere.
+    {% if engines.vision_models %}Installed: <b>{{ engines.vision_models|join(", ") }}</b>.{% else %}<b>None installed yet.</b>{% endif %}
+    Recommended: <code>qwen3-vl:4b</code> (a few GB; fine with 16 GB of memory), <code>qwen3-vl:8b</code> if the computer is
+    strong, or <code>gemma3:4b</code>. Install once, with internet: <code>ollama pull qwen3-vl:4b</code> — on a work computer only
+    with IT's approval. Reading takes longer than Tesseract (roughly a minute or more per page, depending on the computer).</p>
+  <label><input type="checkbox" name="fix_accents" value="1" {% if s.get('fix_accents', True) %}checked{% endif %}>
+    Correct Vietnamese accents the scan got wrong (e.g. TỎNG GIÁM ĐÓC → TỔNG GIÁM ĐỐC, tiền hành → tiến hành).
+    Uses a built-in dictionary of 74,000 words plus your glossary. Every correction is shown in Review.</label>
+  <p class="small muted">Tesseract: {{ "installed" if engines.tesseract else "not installed" }}{% if engines.tesseract %},
+    language models: <b>{{ "high accuracy" if engines.tess_quality == "best" else "standard" }}</b>{% endif %}.</p>
+  {% if engines.tesseract and engines.tess_quality != "best" %}
+  <div class="msg">Vietnamese scans are read much better with the high-accuracy OCR models (on fax-quality scans,
+    accented words read correctly went from 35% to 88% in our tests). Install them once, with internet:
+    Windows <b>update_ocr_models.bat</b>, Mac <code>./update_ocr_models.sh</code>, then restart the app.</div>
+  {% endif %}
+</div>
+<div class="card">
+  <h1>Style</h1>
+  <label>Subject area<br><input type="text" name="domain" value="{{ s.domain }}" style="width:100%"></label>
+  {% for k, v in LANGS.items() %}
+  <p><label>Style rules when translating into {{ v }}<br>
+    <textarea name="style_{{k}}" rows="2">{{ s.style_rules.get(k, "") }}</textarea></label></p>
+  {% endfor %}
+  <div class="row">
+    <label>Show memory matches from <input type="number" name="fuzzy_threshold" value="{{ s.fuzzy_threshold }}" min="50" max="99" style="width:70px">% similarity</label>
+    <label><input type="checkbox" name="auto_accept_100" value="1" {% if s.auto_accept_100 %}checked{% endif %}> Fill 100% memory matches automatically</label>
+  </div>
+</div>
+<button class="primary">Save settings</button>
+</form>
+<script>
+async function testModel(){
+  const out = document.getElementById("tout"); out.textContent = "Translating… (first run loads the model, can take a minute)";
+  const r = await fetch("/api/test_model", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({text: document.getElementById("tt").value, src: document.getElementById("ts").value, tgt: document.getElementById("tg").value})});
+  const j = await r.json();
+  out.textContent = j.error ? "Error: " + j.error : "→ " + j.out;
+}
+</script>
+{% endblock %}

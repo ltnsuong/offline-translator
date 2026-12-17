@@ -1,0 +1,180 @@
+# Very frequent phrases of Vietnamese official letters, contracts and oil & gas reports.
+# The accent fixer may correct a word the scan read with confidence only into one of these
+# (or into a glossary term). Add your own lines; one phrase per line.
+tiến hành
+hội đồng
+hợp đồng
+đối với
+phối hợp
+đề nghị
+đề xuất
+kế hoạch
+báo cáo
+công văn
+quyết định
+thông báo
+tổng giám đốc
+phó tổng giám đốc
+giám đốc
+trưởng ban
+phó trưởng ban
+trưởng phòng
+phó trưởng phòng
+chuyên viên
+thành viên
+tổ trưởng
+tổ phó
+trưởng đoàn
+phó trưởng đoàn
+thư ký
+liên doanh
+tập đoàn
+tổng công ty
+công ty
+dầu khí
+khai thác
+thăm dò
+sản xuất
+sản lượng
+trữ lượng
+phát triển
+dự án
+mỏ dầu
+mỏ khí
+giếng khoan
+vỉa chứa
+địa chất
+địa chấn
+nhà điều hành
+nhà thầu
+hợp tác
+đầu tư
+kinh tế
+tài chính
+chi phí
+ngân sách
+thiết bị
+vật tư
+dịch vụ
+tổ chức
+nhân sự
+lao động
+tiền lương
+pháp lý
+pháp luật
+quy định
+quy trình
+thủ tục
+phê duyệt
+chấp thuận
+thống nhất
+thực hiện
+triển khai
+cập nhật
+chuẩn bị
+tài liệu
+số liệu
+nội dung
+thời gian
+thời hạn
+cuộc họp
+kỳ họp
+phiên họp
+biên bản
+hồ sơ
+văn bản
+văn phòng
+chính phủ
+bộ công thương
+bộ tài chính
+ủy ban
+cơ quan
+đơn vị
+bên mua
+bên bán
+các bên
+liên quan
+trân trọng
+kính gửi
+nơi nhận
+trả lời
+căn cứ
+theo đó
+như sau
+không thay đổi
+giữ nguyên
+bổ sung
+điều chỉnh
+sửa đổi
+gia hạn
+cung cấp
+xem xét
+giải quyết
+hỗ trợ
+tích cực
+khẩn trương
+đánh giá
+kiểm tra
+giám sát
+an toàn
+môi trường
+hiệu quả
+chất lượng
+khối lượng
+tiến độ
+lưu lượng
+áp suất
+độ rỗng
+độ thấm
+nhiệt độ
+đầy đủ
+tuyệt đối
+đồng thời
+thẩm quyền
+cấp có thẩm quyền
+đường ống
+dẫn khí
+thu gom
+đấu nối
+giấy phép
+hồ sơ
+huy động
+tiêu thụ
+trên biển
+về dầu khí
+cổ phần
+khai thác dầu khí
+phát triển mỏ
+kế hoạch phát triển
+tổng mức đầu tư
+thu dọn
+an toàn
+phê duyệt
+thẩm định
+vận hành
+lắp đặt
+chạy thử
+giàn khoan
+khối thượng tầng
+nhà thầu phụ
+tổng thầu
+môi trường
+dòng khí
+dầu thô
+khí đốt
+vướng mắc
+tháo gỡ
+định kỳ
+kịp thời
+chặt chẽ
+đôn đốc
+chỉ đạo
+giám sát
+kiểm tra
+biên bản
+chấp hành
+quy định
+pháp luật
+hợp đồng dầu khí
+đầu tư
+chi phí

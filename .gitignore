@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Local data: translation memory, documents, settings (never commit; may be confidential)
+/data/
+*.db
+*.db-wal
+*.db-shm
+# OCR language files and model downloads (installed by the setup scripts)
+tessdata/
+docling-models/
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Learning · Offline Translator{% endblock %}
+{% block head %}
+<style>
+  .kpis { display:grid; grid-template-columns: repeat(5, 1fr); gap:12px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:#fff; }
+  .kpi b { display:block; font-size:24px; }
+  .kpi span { font-size:12px; color:var(--muted); }
+  .chart { display:flex; align-items:flex-end; gap:6px; height:150px; border-bottom:1px solid var(--line); padding-top:8px; }
+  .chart .col { flex:1; max-width:56px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+  .chart .b { width:100%; background:var(--accent); border-radius:4px 4px 0 0; min-height:2px; }
+  .chart .v { font-size:11px; color:var(--ink); margin-bottom:3px; }
+  .wk { display:flex; gap:6px; } .wk span { flex:1; max-width:56px; font-size:10px; color:var(--muted); text-align:center; }
+  .chg del { background:#fdeeee; color:var(--bad); text-decoration:line-through; padding:0 3px; border-radius:3px; }
+  .chg ins { background:#e8f6ee; color:var(--good); text-decoration:none; padding:0 3px; border-radius:3px; }
+  .ex { font-size:12px; color:var(--muted); max-width:420px; }
+  td form { display:inline; }
+  .gl { display:none; margin-top:6px; } .gl.open { display:flex; gap:6px; flex-wrap:wrap; }
+  .how li { margin-bottom:4px; }
+</style>
+{% endblock %}
+{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h1>How the program learns from you</h1>
+  <ol class="how small">
+    <li><b>Memory:</b> every segment you approve (and every edit, when you export) is saved. Identical sentences are filled in
+      automatically; similar sentences and sentences sharing key terms are shown to the model as examples of your wording.</li>
+    <li><b>Glossary:</b> terms are forced into every translation and checked by QA.</li>
+    <li><b>Correction rules:</b> the program compares what the model wrote with what you kept. Changes you make again and again
+      appear below as suggestions. Accept one and it is applied to every new translation automatically.</li>
+  </ol>
+  <div class="kpis">
+    <div class="kpi"><b>{{ st.reviewed }}</b><span>segments reviewed</span></div>
+    <div class="kpi"><b>{{ st.unchanged_pct }}%</b><span>accepted without changes</span></div>
+    <div class="kpi"><b>{{ st.tm }}</b><span>sentences in memory</span></div>
+    <div class="kpi"><b>{{ st.terms }}</b><span>glossary terms</span></div>
+    <div class="kpi"><b>{{ st.rules }}</b><span>active correction rules</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Machine translations accepted without changes, by week</h2>
+  {% if st.weeks %}
+  <div class="chart">
+    {% for w in st.weeks[-16:] %}
+    <div class="col" title="{{ w.week }}: {{ w.unchanged }} of {{ w.reviewed }} accepted unchanged">
+      <span class="v">{{ w.unchanged_pct }}%</span>
+      <div class="b" style="height:{{ [w.unchanged_pct, 1]|max }}%"></div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="wk">{% for w in st.weeks[-16:] %}<span>{{ w.week[5:] }}<br>{{ w.reviewed }} seg.</span>{% endfor %}</div>
+  <p class="small muted">The higher the bars, the less you had to correct. Average similarity between the machine proposal and your
+    final text: {{ st.similarity }}%.</p>
+  {% else %}
+  <p class="muted">No reviewed segments yet. Approve or edit translations and this chart starts filling.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Suggestions from your corrections</h2>
+  <p class="small muted">Changes you made to machine translations, most frequent first. <b>Always fix</b> makes it a rule;
+    <b>Glossary</b> also records the source term; <b>Ignore</b> hides it.</p>
+  {% if sugg %}
+  <table>
+    <tr><th>Times</th><th>Into</th><th>Model wrote → you wrote</th><th>Example</th><th></th></tr>
+    {% for g in sugg %}
+    <tr>
+      <td>{{ g.count }}</td>
+      <td>{{ g.tgt_lang|upper }}</td>
+      <td class="chg"><del>{{ g.wrong }}</del> → <ins>{{ g.right }}</ins></td>
+      <td class="ex">{{ g.source[:140] }}<br>→ {{ g.final[:140] }}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="/learning/rule"><input type="hidden" name="tgt_lang" value="{{ g.tgt_lang }}">
+          <input type="hidden" name="wrong" value="{{ g.wrong }}"><input type="hidden" name="right" value="{{ g.right }}">
+          <button class="primary">Always fix</button></form>
+        <button onclick="this.parentElement.querySelector('.gl').classList.toggle('open')">Glossary…</button>
+        <form method="post" action="/learning/dismiss"><input type="hidden" name="tgt_lang" value="{{ g.tgt_lang }}">
+          <input type="hidden" name="wrong" value="{{ g.wrong }}"><input type="hidden" name="right" value="{{ g.right }}">
+          <button>Ignore</button></form>
+        <form method="post" action="/learning/glossary" class="gl">
+          <input type="hidden" name="tgt_lang" value="{{ g.tgt_lang }}">
+          <input type="hidden" name="wrong" value="{{ g.wrong }}"><input type="hidden" name="right" value="{{ g.right }}">
+          <select name="src_lang">{% for k, v in LANGS.items() %}{% if k != g.tgt_lang %}<option value="{{k}}">{{v}}</option>{% endif %}{% endfor %}</select>
+          <input type="text" name="source_term" placeholder="term in the source language" required>
+          <button class="primary">Add</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No suggestions yet. They appear after you correct machine translations.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Correction rules</h2>
+  <p class="small muted">Applied to every new machine translation, told to the model as preferred wording, and checked by QA.</p>
+  <form method="post" action="/learning/rule" class="row">
+    <label>Into <select name="tgt_lang">{% for k, v in LANGS.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
+    <input type="text" name="wrong" placeholder="wrong wording" required>
+    → <input type="text" name="right" placeholder="correct wording" required>
+    <button class="primary">Add rule</button>
+  </form>
+  <table style="margin-top:10px">
+    <tr><th>Into</th><th>Rule</th><th>Used</th><th>Status</th><th></th></tr>
+    {% for r in rules %}
+    <tr>
+      <td>{{ r.tgt_lang|upper }}</td>
+      <td class="chg"><del>{{ r.wrong }}</del> → <ins>{{ r.right }}</ins></td>
+      <td>{{ r.hits }}×</td>
+      <td>{{ "on" if r.enabled else "off" }}</td>
+      <td><form method="post" action="/learning/rule/{{ r.id }}"><input type="hidden" name="action" value="{{ 'disable' if r.enabled else 'enable' }}">
+            <button>{{ "Turn off" if r.enabled else "Turn on" }}</button></form>
+          <form method="post" action="/learning/rule/{{ r.id }}"><input type="hidden" name="action" value="delete">
+            <button class="danger">Delete</button></form></td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">No rules yet.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Training data</h2>
+  <p class="small muted">All approved and imported translations as one file (JSONL), ready for training a model on your own documents
+    later. The file stays on this computer.</p>
+  <a class="btn" href="/learning/training.jsonl">Download training data</a>
+</div>
+{% endblock %}

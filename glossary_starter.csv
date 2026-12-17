@@ -1,0 +1,35 @@
+vi,en,ru,note
+giếng khoan,well,скважина,general
+giếng thăm dò,exploration well,поисковая скважина,drilling
+giếng thẩm lượng,appraisal well,оценочная скважина,drilling
+giếng khai thác,production well,добывающая скважина,production
+giếng bơm ép,injection well,нагнетательная скважина,production
+khoan,drilling,бурение,drilling
+dung dịch khoan,drilling fluid,буровой раствор,drilling
+ống chống,casing,обсадная колонна,drilling
+ống khai thác,tubing,насосно-компрессорные трубы,production
+van gaslift,gas lift valve,газлифтный клапан,production
+áp suất vỉa,reservoir pressure,пластовое давление,reservoir
+độ rỗng,porosity,пористость,reservoir
+độ thấm,permeability,проницаемость,reservoir
+độ bão hòa nước,water saturation,водонасыщенность,reservoir
+đá móng,basement,фундамент,geology
+đá mẹ,source rock,нефтематеринская порода,geology
+đá chắn,cap rock,покрышка,geology
+bẫy,trap,ловушка,geology
+trầm tích,sediments,осадочные отложения,geology
+mỏ,field,месторождение,general
+lô,block,блок,contracts
+trữ lượng,reserves,запасы,reserves
+dầu thô,crude oil,сырая нефть,general
+khí đồng hành,associated gas,попутный газ,production
+giàn khai thác,production platform,добывающая платформа,facilities
+đường ống,pipeline,трубопровод,facilities
+minh giải địa chấn,seismic interpretation,интерпретация сейсмических данных,geophysics
+mô hình địa chất,geological model,геологическая модель,geology
+mô hình thủy động lực,reservoir simulation model,гидродинамическая модель,reservoir
+hệ số thu hồi dầu,oil recovery factor,коэффициент извлечения нефти,reservoir
+thử vỉa,formation test,испытание пласта,testing
+hợp đồng chia sản phẩm dầu khí,production sharing contract,соглашение о разделе продукции,contracts
+nhà điều hành,operator,оператор,contracts
+nhà thầu,contractor,подрядчик,contracts

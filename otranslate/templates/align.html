@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Align · Offline Translator{% endblock %}
+{% block body %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+<div class="card">
+  <h1>Align an original with its verified translation</h1>
+  <p class="small">Turn documents your translators have already translated and checked into <b>translation memory</b>.
+    The program pairs the sentences of the two files, you check the pairs, and they are used from then on: identical
+    sentences are filled in automatically and similar ones guide the model to your company's wording and terms.
+    Everything stays on this computer.</p>
+  <form method="post" enctype="multipart/form-data" class="row" style="align-items:flex-end; gap:16px; flex-wrap:wrap">
+    <label>Original <br><input type="file" name="src_file" required></label>
+    <label>Language <br><select name="src">{% for k, v in LANGS.items() %}<option value="{{k}}" {% if k=='vi' %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+    <label>Verified translation <br><input type="file" name="tgt_file" required></label>
+    <label>Language <br><select name="tgt">{% for k, v in LANGS.items() %}<option value="{{k}}" {% if k=='en' %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+    <button class="primary">Align</button>
+  </form>
+  <p class="small muted">Files: {{ supported }}. Scans and photos are read with OCR first, which takes a little longer.
+    Word files give the best results.</p>
+</div>
+
+<div class="card">
+  <h2>Earlier alignments</h2>
+  {% if not items %}<p class="muted small">None yet.</p>{% else %}
+  <table>
+    <tr><th>Original</th><th>Translation</th><th>Languages</th><th>Created</th><th>Status</th><th></th></tr>
+    {% for a in items %}
+    <tr>
+      <td><a href="/align/{{ a.id }}">{{ a.src_name }}</a></td><td>{{ a.tgt_name }}</td>
+      <td>{{ a.src_lang|upper }} → {{ a.tgt_lang|upper }}</td><td class="small">{{ a.created.replace('T', ' ') }}</td>
+      <td class="small">{% if a.saved %}<b>{{ a.saved }} pairs in memory</b>{% else %}{{ a.message }}{% endif %}</td>
+      <td><a href="/align/{{ a.id }}"><button>Open</button></a>
+        <form method="post" action="/align/{{ a.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this alignment? Pairs already added to memory stay there.')"><button>Delete</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

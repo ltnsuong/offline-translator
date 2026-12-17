@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}Align · {{ a.src_name }} · Offline Translator{% endblock %}
+{% block head %}
+<style>
+  .pairs td { padding:6px 8px; vertical-align:top; }
+  .pairs td.chk { width:26px; }
+  .pairs td.num { width:34px; color:var(--muted); font-size:12px; }
+  .pairs td.txt { width:44%; }
+  .pairs textarea { width:100%; min-height:44px; border-color:#dde2e8; resize:vertical; font:inherit; }
+  .pairs tr.off td.txt textarea { color:#8b929a; background:#fafafa; }
+  .badge { display:inline-block; font-size:11px; border-radius:10px; padding:1px 7px; white-space:nowrap; }
+  .b-good { background:#e5f5ec; color:#22693f; } .b-mid { background:#fff4d6; color:#7a5a00; } .b-bad { background:#fde8e6; color:#9a2a1e; }
+  .side { width:118px; font-size:12px; }
+  .side button { padding:1px 7px; font-size:12px; margin-top:4px; }
+  .sticky { position:sticky; top:var(--nav, 46px); z-index:5; }
+  .cell { position:relative; }
+  .ctools { display:flex; gap:3px; flex-wrap:wrap; margin-top:2px; visibility:hidden; }
+  .cell:hover .ctools, .cell:focus-within .ctools { visibility:visible; }
+  .ctools button { padding:0 6px; font-size:12px; line-height:20px; min-width:24px; }
+  .ctools .grip { cursor:grab; padding:0 6px; color:var(--muted); user-select:none; line-height:20px; }
+  .cell.dropon textarea { outline:3px solid #2b5cab; }
+  .cell.dragging { opacity:.4; }
+  .b-man { background:#e7eefb; color:#1f4f9a; }
+</style>
+{% endblock %}
+{% block body %}
+<div class="card sticky">
+  <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:10px">
+    <div>
+      <h1 style="margin:0">{{ a.src_name }} ↔ {{ a.tgt_name }}</h1>
+      <span class="muted small">{{ LANGS[a.src_lang] }} → {{ LANGS[a.tgt_lang] }} · <a href="/align">all alignments</a></span>
+    </div>
+    <div class="row" style="gap:8px">
+      <button id="btnUndo" onclick="undo()" title="Undo the last change (Ctrl+Z)" disabled>↶ Undo</button>
+      <button onclick="selectGood()">Select all reliable</button>
+      <button class="primary" id="btnSave" onclick="addToMemory()">Add selected pairs to memory</button>
+    </div>
+  </div>
+  <div class="row small" style="margin-top:8px; gap:14px; flex-wrap:wrap">
+    <span id="msg">{{ a.message }}</span>
+    <label>Show <select id="filter" onchange="render()">
+      <option value="all">all pairs</option><option value="check">pairs to check</option><option value="sel">selected</option></select></label>
+    <span id="counts" class="muted"></span>
+  </div>
+  <p class="small muted" style="margin:6px 0 0">Tick the pairs that are correct. Each column can be arranged on its own
+    (hover a text): <b>⋮⋮</b> drag it to another row · <b>↑ ↓</b> move it one row · <b>＋</b> insert an empty cell here
+    (this column moves down) · <b>−</b> remove this cell (this column moves up) · <b>⤓</b> join with the cell below ·
+    <b>✂</b> split at the cursor. You can also type in any cell. Green = reliable, yellow = please check,
+    red = probably wrong or has no partner, blue = paired by you. Changes save automatically.</p>
+</div>
+
+<div class="card" style="padding:0">
+  <table class="pairs" id="pairs">
+    <tr><th class="chk"><input type="checkbox" title="Select all shown" onchange="selectShown(this.checked)"></th><th>#</th>
+      <th>Original ({{ a.src_lang|upper }})</th><th>Translation ({{ a.tgt_lang|upper }})</th><th></th></tr>
+  </table>
+</div>
+
+<script>
+const AID = "{{ a.id }}";
+let A = null, saveTimer = null;
+function esc(s){ return (s||"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+async function load(){
+  A = await fetch(`/api/align/${AID}`).then(r => r.json());
+  document.getElementById("msg").textContent = (A.status === "reading" ? "⏳ " : A.status === "error" ? "⚠ " : "") + A.message;
+  if (A.status === "reading") { setTimeout(load, 1200); }
+  else A.pairs.forEach(remember);
+  render();
+}
+function badge(p){
+  if (!p.src || !p.tgt) return `<span class="badge b-bad">no partner</span>`;
+  if (p.kind === "manual") return `<span class="badge b-man" title="You put these two together">paired by you</span>`;
+  const c = p.conf, cls = c >= 70 ? "b-good" : c >= 50 ? "b-mid" : "b-bad";
+  return `<span class="badge ${cls}" title="How sure the program is that these belong together">${c}%</span>` +
+         (p.kind !== "1-1" ? ` <span class="badge b-mid" title="sentences on each side">${p.kind}</span>` : "");
+}
+function rowHtml(p, i){
+  return `<tr id="p${i}" class="${p.ok ? "" : "off"}">
+    <td class="chk"><input type="checkbox" ${p.ok ? "checked" : ""} onchange="setOk(${i}, this.checked)"></td>
+    <td class="num">${i + 1}</td>
+    <td class="txt">${cellHtml(p, i, "src")}</td>
+    <td class="txt">${cellHtml(p, i, "tgt")}</td>
+    <td class="side">${badge(p)}<br>${i < A.pairs.length - 1 ? `<button onclick="joinNext(${i})" title="Join this pair with the next one (both sides)">↓ Join with next</button>` : ""}
+      <button onclick="removePair(${i})" title="Remove this pair">🗑</button></td></tr>`;
+}
+function cellHtml(p, i, side){
+  const last = i === A.pairs.length - 1;
+  return `<div class="cell" data-i="${i}" data-side="${side}" ondragover="cellOver(event, ${i}, '${side}')"
+      ondragleave="this.classList.remove('dropon')" ondrop="cellDrop(event, ${i}, '${side}')">
+    <textarea data-i="${i}" data-side="${side}">${esc(p[side])}</textarea>
+    <div class="ctools">
+      <span class="grip" draggable="true" title="Drag this text to another row of this column"
+        ondragstart="cellDrag(event, ${i}, '${side}')" ondragend="cellDragEnd()">⋮⋮</span>
+      <button title="Move this text one row up (swap)" ${i ? "" : "disabled"} onclick="cellUp(${i}, '${side}')">↑</button>
+      <button title="Move this text one row down (swap)" onclick="cellDown(${i}, '${side}')">↓</button>
+      <button title="Insert an empty cell here: this text and everything below it in this column move down one row" onclick="cellInsert(${i}, '${side}')">＋</button>
+      <button title="Remove this cell: everything below it in this column moves up one row" onclick="cellRemove(${i}, '${side}')">−</button>
+      <button title="Join with the cell below (this column only)" ${last ? "disabled" : ""} onclick="cellJoin(${i}, '${side}')">⤓</button>
+      <button title="Split at the cursor: the rest goes to a new cell below (this column moves down)" onmousedown="event.preventDefault()" onclick="cellSplit(${i}, '${side}')">✂</button>
+    </div></div>`;
+}
+
+// ---- arranging one column at a time
+let HIST = [], DRAGC = null, KNOWN = {};
+const pkey = p => (p.src || "").trim() + "\u0000" + (p.tgt || "").trim();
+function remember(p){ if ((p.src || "").trim() && (p.tgt || "").trim()) KNOWN[pkey(p)] = {conf: p.conf, kind: p.kind, ok: p.ok}; }
+function snapshot(){ HIST.push(JSON.stringify(A.pairs)); if (HIST.length > 60) HIST.shift(); updUndo(); }
+function updUndo(){ const b = document.getElementById("btnUndo"); if (b) b.disabled = !HIST.length; }
+function undo(){ if (!HIST.length) return; A.pairs = JSON.parse(HIST.pop()); render(); queueSave(); updUndo(); }
+function column(side){ return A.pairs.map(p => p[side] || ""); }
+const joinText = (x, y) => [x, y].filter(s => s && s.trim()).join(" ");
+async function setColumn(side, values, mine){
+  snapshot();
+  const before = A.pairs.map(p => (p.src || "") + "\u0000" + (p.tgt || ""));
+  const n = Math.max(values.length, A.pairs.length), out = [];
+  for (let i = 0; i < n; i++) {
+    const p = A.pairs[i] || {src: "", tgt: "", conf: 0, kind: "1-1", ok: false};
+    out.push({...p, [side]: values[i] || ""});
+  }
+  while (out.length && !out[out.length - 1].src.trim() && !out[out.length - 1].tgt.trim()) out.pop();
+  A.pairs = out;
+  const r = await fetch(`/api/align/${AID}/score`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({pairs: out.map(p => ({src: p.src, tgt: p.tgt}))})}).then(x => x.json());
+  out.forEach((p, i) => {
+    if (before[i] === p.src + "\u0000" + p.tgt) return;          // row not touched: keep its tick and score
+    const full = !!(p.src.trim() && p.tgt.trim());
+    const old = KNOWN[pkey(p)];
+    if ((mine || []).includes(i)) { p.conf = old ? old.conf : r.conf[i]; p.kind = "manual"; p.ok = full; remember(p); }  // you put these together
+    else if (old) Object.assign(p, old);                    // back to a pair seen before: its score and tick
+    else { p.conf = r.conf[i]; p.kind = "1-1"; p.ok = full && p.conf >= 70; }
+  });
+  render(); queueSave();
+  const ta = document.querySelector(`textarea[data-i="${(mine || [])[0]}"][data-side="${side}"]`);
+  if (ta) { ta.closest("tr").scrollIntoView({block: "nearest"}); }
+}
+function cellUp(i, side){ const v = column(side); [v[i - 1], v[i]] = [v[i], v[i - 1]]; setColumn(side, v, [i - 1]); }
+function cellDown(i, side){ const v = column(side); if (i + 1 >= v.length) v.push(""); [v[i + 1], v[i]] = [v[i], v[i + 1]]; setColumn(side, v, [i + 1]); }
+function cellInsert(i, side){ const v = column(side); v.splice(i, 0, ""); setColumn(side, v, []); }
+function cellRemove(i, side){
+  const v = column(side);
+  if (v[i].trim() && !confirm("Take this text out of the alignment? The cells below it in this column move up one row.")) return;
+  v.splice(i, 1); setColumn(side, v, []);
+}
+function cellJoin(i, side){ const v = column(side); v[i] = joinText(v[i], v[i + 1]); v.splice(i + 1, 1); setColumn(side, v, [i]); }
+function cellSplit(i, side){
+  const ta = document.querySelector(`textarea[data-i="${i}"][data-side="${side}"]`);
+  const k = ta ? ta.selectionStart : 0, v = column(side), t = v[i];
+  const a = t.slice(0, k).trim(), b = t.slice(k).trim();
+  if (!a || !b) { alert("Click in the text where it should be cut, then click ✂."); if (ta) ta.focus(); return; }
+  v[i] = a; v.splice(i + 1, 0, b); setColumn(side, v, [i]);
+}
+function cellDrag(e, i, side){
+  DRAGC = {i, side}; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "");
+  const c = e.target.closest(".cell"); if (c) { c.classList.add("dragging"); e.dataTransfer.setDragImage(c, 20, 20); }
+}
+function cellDragEnd(){ DRAGC = null; document.querySelectorAll(".cell.dragging, .cell.dropon").forEach(c => c.classList.remove("dragging", "dropon")); }
+function cellOver(e, i, side){
+  if (!DRAGC || DRAGC.side !== side || DRAGC.i === i) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move"; e.currentTarget.classList.add("dropon");
+}
+function cellDrop(e, j, side){
+  e.preventDefault();
+  const d = DRAGC; cellDragEnd();
+  if (!d || d.side !== side || d.i === j) return;
+  const v = column(side), t = v.splice(d.i, 1)[0];
+  v.splice(j, 0, t);                       // the text lands in row j; the cells in between shift by one
+  setColumn(side, v, [j]);
+}
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target.tagName === "TEXTAREA")) { e.preventDefault(); undo(); }
+});
+
+function shown(p){
+  const f = document.getElementById("filter").value;
+  if (f === "check") return !p.ok || p.conf < 70 || !p.src || !p.tgt;
+  if (f === "sel") return p.ok;
+  return true;
+}
+function render(){
+  const t = document.getElementById("pairs");
+  t.querySelectorAll("tr[id]").forEach(r => r.remove());
+  if (!A) return;
+  t.insertAdjacentHTML("beforeend", A.pairs.map((p, i) => shown(p) ? rowHtml(p, i) : "").join(""));
+  t.querySelectorAll("textarea").forEach(fit);
+  counts();
+}
+function counts(){
+  const sel = A.pairs.filter(p => p.ok && p.src.trim() && p.tgt.trim()).length;
+  const chk = A.pairs.filter(p => !p.ok || p.conf < 70).length;
+  document.getElementById("counts").textContent = `${A.pairs.length} pairs · ${sel} selected · ${chk} to check` +
+    (A.saved ? ` · ${A.saved} already added to memory` : "");
+  const b = document.getElementById("btnSave");
+  b.textContent = `Add ${sel} selected pair${sel === 1 ? "" : "s"} to memory`;
+  b.disabled = !sel || A.status !== "ready";
+}
+function fit(ta){ ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 2) + "px"; }
+function queueSave(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => fetch(`/api/align/${AID}/pairs`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({pairs: A.pairs})}), 600);
+}
+function setOk(i, on){ A.pairs[i].ok = on; remember(A.pairs[i]); document.getElementById("p" + i).className = on ? "" : "off"; counts(); queueSave(); }
+function selectShown(on){ A.pairs.forEach(p => { if (shown(p) && p.src.trim() && p.tgt.trim()) p.ok = on; }); render(); queueSave(); }
+function selectGood(){ A.pairs.forEach(p => { if (p.src.trim() && p.tgt.trim() && p.conf >= 70) p.ok = true; }); render(); queueSave(); }
+function joinNext(i){
+  snapshot();
+  const a = A.pairs[i], b = A.pairs[i + 1];
+  const join = (x, y) => [x, y].filter(s => s && s.trim()).join(" ");
+  A.pairs.splice(i, 2, {src: join(a.src, b.src), tgt: join(a.tgt, b.tgt), conf: Math.min(a.conf || 0, b.conf || 0) || 60,
+                        kind: "joined", ok: true});
+  render(); queueSave();
+}
+function removePair(i){ snapshot(); A.pairs.splice(i, 1); render(); queueSave(); }
+document.addEventListener("input", e => {
+  const ta = e.target;
+  if (ta.dataset && ta.dataset.side) { A.pairs[+ta.dataset.i][ta.dataset.side] = ta.value; fit(ta); queueSave(); }
+});
+async function addToMemory(){
+  clearTimeout(saveTimer);
+  await fetch(`/api/align/${AID}/pairs`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pairs: A.pairs})});
+  const r = await fetch(`/api/align/${AID}/save`, {method: "POST"}).then(x => x.json());
+  A.saved = r.added;
+  document.getElementById("msg").innerHTML = `<b>${r.added} pairs added to translation memory.</b> They are used from now on for every new translation ` +
+    `(${"{{ a.src_lang|upper }}"} → ${"{{ a.tgt_lang|upper }}"} and the other way round).`;
+  counts();
+}
+load();
+</script>
+{% endblock %}

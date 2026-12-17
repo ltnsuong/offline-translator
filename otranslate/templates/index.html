@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block head %}
+<style>
+  #drop { border:2px dashed #b9c4d0; border-radius:10px; padding:22px; text-align:center; background:#fafcfe; cursor:pointer; }
+  #drop.over { border-color:var(--accent); background:#eef6fb; }
+  #drop b { color:var(--accent); }
+  #picked { margin-top:8px; font-size:13px; }
+  #picked span { display:inline-block; background:#eef2f6; border-radius:12px; padding:1px 10px; margin:2px; }
+  .jobs td { vertical-align:middle; }
+  .jobs .bar { min-width:140px; max-width:260px; }
+  .jobs .acts button { padding:3px 8px; font-size:12px; margin:1px; }
+  .st { font-size:12px; }
+  .prio { color:var(--warn); font-weight:600; font-size:11px; }
+  .lang { white-space:nowrap; }
+</style>
+{% endblock %}
+{% block body %}
+{% if msg %}<div class="msg err">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h1>Add documents</h1>
+  <form id="upform" method="post" action="/upload" enctype="multipart/form-data">
+    <div id="drop" onclick="document.getElementById('files').click()">
+      <b>Drop files here</b> or click to choose. You can add many at once, and keep adding while others are translating.
+      <div class="small muted">{{ supported }} · scans and photos are read with OCR automatically</div>
+      <div id="picked"></div>
+    </div>
+    <input type="file" id="files" name="file" multiple hidden onchange="showPicked(this.files)">
+    <div class="row" style="margin-top:12px">
+      <label>From <select name="src">{% for k, v in LANGS.items() %}<option value="{{k}}" {% if k=='ru' %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+      <label>To <select name="tgt">{% for k, v in LANGS.items() %}<option value="{{k}}" {% if k=='vi' %}selected{% endif %}>{{v}}</option>{% endfor %}</select></label>
+      <label class="small"><input type="checkbox" name="auto" value="1" checked> Translate right away</label>
+      <label class="small"><input type="checkbox" name="ocr" value="1"> Force OCR (PDFs are scans)</label>
+      <label class="small" title="{% if vision %}Scans are read by the AI vision model {{ vision }}: much better with accents and bad scans, but it can take minutes per page on a laptop. Other documents are not slowed down.{% else %}Install a vision model first (see Settings → Reading scans).{% endif %}">
+        <input type="checkbox" name="ai" value="1" {% if not vision %}disabled{% elif settings.ocr_engine == 'vision' %}checked{% endif %}>
+        Read scans with AI (slower, more accurate){% if not vision %} – no vision model installed{% endif %}</label>
+      <button class="primary" id="addbtn" type="button" onclick="addFiles()">Add to queue</button>
+      <span id="upmsg" class="small muted"></span>
+    </div>
+  </form>
+  <p class="small muted" style="margin-bottom:0">Model: <b>{{ settings.model }}</b> ·
+    {{ settings.parallel_documents }} document{{ '' if settings.parallel_documents == 1 else 's' }} translated at the same time
+    (change in Settings) · documents take turns, so short files finish first.</p>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">Documents</h2>
+    <div class="row">
+      <span id="summary" class="small muted"></span>
+      <button onclick="exportAll()">Export all finished</button>
+      <button onclick="fetch('/api/open_exports',{method:'POST'})">Open exports folder</button>
+    </div>
+  </div>
+  <p class="small muted">Work is saved automatically and resumes after a restart · exports go to {{ exports }}</p>
+  <div id="expmsg" class="small"></div>
+  <table class="jobs" id="jobs"><tr><th>File</th><th>Languages</th><th>Progress</th><th>Status</th><th></th></tr></table>
+  <p id="empty" class="muted" style="display:none">No documents yet.</p>
+</div>
+
+<script>
+const LANGS = {{ LANGS|tojson }};
+let picked = [];
+function esc(s){ return (s||"").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+// ---- choosing files (click or drag & drop)
+const drop = document.getElementById("drop");
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => showPicked(ev.dataTransfer.files, true));
+function showPicked(files, add){
+  picked = add ? picked.concat([...files]) : [...files];
+  document.getElementById("picked").innerHTML = picked.map(f => `<span>${esc(f.name)}</span>`).join("");
+}
+async function addFiles(){
+  if (!picked.length) { document.getElementById("files").click(); return; }
+  const form = document.getElementById("upform");
+  const fd = new FormData(form); fd.delete("file");
+  picked.forEach(f => fd.append("file", f, f.name));
+  const btn = document.getElementById("addbtn"), msg = document.getElementById("upmsg");
+  btn.disabled = true; msg.textContent = `Adding ${picked.length} file(s)…`;
+  try {
+    const r = await fetch("/upload", {method:"POST", body: fd, headers: {"X-Requested-With": "fetch"}});
+    const j = await r.json();
+    msg.textContent = `${j.created.length} added` + (j.errors.length ? ` · not added: ${j.errors.join("; ")}` : "");
+    picked = []; showPicked([]); document.getElementById("files").value = "";
+  } catch(e) {
+    // Find out why: is the app's server still running?
+    let alive = false;
+    try { alive = (await fetch("/api/jobs", {cache: "no-store"})).ok; } catch(_) {}
+    msg.textContent = alive
+      ? "Could not send the file: it changed, moved or is still open/downloading since you chose it " +
+        "(OneDrive can do this). Close it in other programs, choose it again and press Add to queue."
+      : "The app has stopped running in the background. Close the Offline Translator window and start it again " +
+        "from its shortcut. If this happens again, send the file app.log from the folder %APPDATA%\\OfflineTranslator.";
+  }
+  btn.disabled = false; loadJobs();
+}
+
+// ---- live list
+const LABEL = {new:"not read", queued:"waiting to be read", extracting:"reading", ready:"ready",
+               waiting:"in queue", translating:"translating", done:"done", error:"error"};
+function statusCell(j){
+  let s = LABEL[j.status] || j.status;
+  if (j.queue_stage && j.queue_pos > 0) s += ` · #${j.queue_pos} in ${j.queue_stage === "read" ? "reading" : "translation"} queue`;
+  const cls = j.status === "error" ? "s-error" : j.status === "done" ? "s-approved" : ["translating","extracting"].includes(j.status) ? "s-mt" : "s-new";
+  return `<span class="pill ${cls}">${esc(s)}</span>${j.priority ? ' <span class="prio">★ first</span>' : ""}
+          <div class="st muted">${esc(j.message || "")}</div>`;
+}
+function actions(j){
+  const b = [];
+  b.push(`<a class="btn" href="/job/${j.id}">Open</a>`);
+  if (["waiting","translating","queued"].includes(j.status))
+    b.push(`<button onclick="prio('${j.id}', ${j.priority ? "false" : "true"})">${j.priority ? "☆ Normal" : "★ First"}</button>`);
+  if (["waiting","translating"].includes(j.status)) b.push(`<button onclick="act('${j.id}','cancel')">Stop</button>`);
+  if (["ready","error"].includes(j.status) && j.total && j.progress < j.total)
+    b.push(`<button class="primary" onclick="act('${j.id}','translate')">▶ ${j.progress ? "Continue" : "Translate"}</button>`);
+  if (j.status === "new") b.push(`<button onclick="act('${j.id}','read')">Read</button>`);
+  if (["extracting","queued"].includes(j.status) && /with AI|AI reading|AI reading model/.test(j.message || ""))
+    b.push(`<button onclick="act('${j.id}','skip_ai')" title="Read the rest of this document the normal (fast) way">⏭ Skip AI reading</button>`);
+  if (j.status === "done") b.push(`<button onclick="exportOne('${j.id}')">Export</button>`);
+  b.push(`<button class="danger" onclick="del('${j.id}', '${esc(j.filename)}')">Delete</button>`);
+  return b.join(" ");
+}
+async function loadJobs(){
+  const jobs = await (await fetch("/api/jobs")).json();
+  const t = document.getElementById("jobs");
+  t.querySelectorAll("tr.job").forEach(r => r.remove());
+  t.insertAdjacentHTML("beforeend", jobs.map(j => {
+    const pct = j.total ? Math.round(100 * j.progress / j.total) : (j.status === "done" ? 100 : 0);
+    return `<tr class="job"><td><a href="/job/${j.id}">${esc(j.filename)}</a><div class="small muted">${esc(j.created)}</div></td>
+      <td class="lang">${j.src_lang.toUpperCase()} → ${j.tgt_lang.toUpperCase()}</td>
+      <td><div class="bar"><i style="width:${pct}%"></i></div><div class="small muted">${j.total ? `${j.progress} / ${j.total} segments` : ""}</div></td>
+      <td>${statusCell(j)}</td><td class="acts">${actions(j)}</td></tr>`;
+  }).join(""));
+  document.getElementById("empty").style.display = jobs.length ? "none" : "block";
+  const busy = jobs.filter(j => ["queued","extracting","waiting","translating"].includes(j.status)).length;
+  const done = jobs.filter(j => j.status === "done").length;
+  document.getElementById("summary").textContent = `${jobs.length} documents · ${busy} in progress · ${done} done`;
+  clearTimeout(window._t); window._t = setTimeout(loadJobs, busy ? 1500 : 6000);
+}
+async function act(id, what){ await fetch(`/api/job/${id}/${what}`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); loadJobs(); }
+async function prio(id, on){ await fetch(`/api/job/${id}/priority`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({on})}); loadJobs(); }
+async function del(id, name){
+  if (!confirm(`Delete "${name}" and its translation? The translation memory is kept.`)) return;
+  await fetch(`/job/${id}/delete`, {method:"POST"}); loadJobs();
+}
+async function exportOne(id){
+  const m = document.getElementById("expmsg"); m.textContent = "Exporting…";
+  const r = await fetch(`/job/${id}/outputs`); const j = await r.json();
+  m.innerHTML = r.ok ? `Saved to <b>${esc(j.folder)}</b>: ` + j.files.map(o => `<a href="${o.url}">${esc(o.name)}</a>`).join(" · ") : "Export failed: " + esc(j.error);
+}
+async function exportAll(){
+  const m = document.getElementById("expmsg"); m.textContent = "Exporting all finished documents…";
+  const j = await (await fetch("/api/export_all", {method:"POST"})).json();
+  m.innerHTML = `Exported ${j.exported.length} document(s) to <b>${esc(j.folder)}</b>` +
+    (j.failed.length ? ` · failed: ${esc(j.failed.join("; "))}` : "") +
+    ` · <a href="#" onclick="fetch('/api/open_exports',{method:'POST'}); return false">Open folder</a>`;
+}
+loadJobs();
+</script>
+{% endblock %}
